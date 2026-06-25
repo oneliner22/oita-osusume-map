@@ -119,7 +119,7 @@ footer{text-align:center;font-size:11.5px;color:#8a7350;padding:24px 14px}
 <body>
 <header class="hero">
   <h1><span class="leaf">🍃</span> 大分おすすめスポット MAP</h1>
-  <p class="lead">甲賀流忍者ぽんぽこさんの「<a href="https://x.com/ponpokoka/status/2069925891178971414" target="_blank" rel="noopener">大分のおすすめ情報教えてほしーい！！</a>」に集まったリプライを、<b>エリア別の地図</b>と一覧にまとめました。スポット名に<b>マウスを乗せる（タップする）</b>と、元のリプライが表示されます。</p>
+  <p class="lead">甲賀流忍者ぽんぽこさんの「<a href="https://x.com/ponpokoka/status/2069925891178971414" target="_blank" rel="noopener">大分のおすすめ情報教えてほしーい！！</a>」に集まったリプライを、<b>エリア別の地図</b>と一覧にまとめました。スポット名を<b>クリック（タップ）</b>すると、元のリプライが表示されます。</p>
   <div class="counts">
     <div class="pill"><b id="cnt-spot">0</b><span>スポット</span></div>
     <div class="pill"><b id="cnt-area">0</b><span>エリア</span></div>
@@ -246,11 +246,7 @@ function render(){
         `<span class="ct">${esc(s.cat)}</span>`+
         (s.tweets.length?`<span class="tw">𝕏${s.tweets.length}</span>`:'')+
         (s.approx?'<span class="approx"> ・およその位置</span>':'');
-      const open=()=>openModal(s.slug);
-      let t;
-      sp.addEventListener('mouseenter',()=>{ t=setTimeout(open,140); });
-      sp.addEventListener('mouseleave',()=>clearTimeout(t));
-      sp.addEventListener('click',open);
+      sp.addEventListener('click',()=>openModal(s.slug));
       grid.appendChild(sp);
     });
     block.appendChild(head); block.appendChild(grid); listEl.appendChild(block);
