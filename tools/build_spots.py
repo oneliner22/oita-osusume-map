@@ -199,7 +199,7 @@ add("okina_karaage","おきなのからあげ","meibutsu","グルメ",33.2305,13
 add("jigoku_curry","激辛 別府地獄カレースナック","meibutsu","雑貨・土産",33.2300,131.6290,True,"空港でも見かける激辛スナック。がち恋さん向け（？）。",["2069930117414215779","2069932119888122321"])
 
 # ---- build & validate ----
-replies = json.load(io.open('oita-spots/data/replies_merged.json', encoding='utf-8'))
+replies = json.load(io.open('data/replies_merged.json', encoding='utf-8'))
 areas = [{"id": a[0], "name": a[1], "lat": a[2], "lng": a[3], "color": a[4]} for a in AREAS]
 spots = []
 missing = set()
@@ -218,7 +218,7 @@ for s in S:
                   "lng": lng, "approx": approx, "desc": desc, "tweets": tw2})
 data = {"areas": areas, "spots": spots,
         "source_tweet": "2069925891178971414", "source_user": "ponpokoka"}
-json.dump(data, io.open('oita-spots/data/spots.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+json.dump(data, io.open('data/spots_legacy.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 print("spots:", len(spots), "areas:", len(areas))
 print("tweet IDs not found in replies:", sorted(missing) if missing else "none")
 allt = set(t for s in spots for t in s["tweets"])

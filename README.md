@@ -8,19 +8,24 @@
 - リプライから抽出した **133スポット / 18エリア** を地図にマッピング（マーカー色＝エリア）
 - スポット名を**クリック（タップ）すると、おすすめしてくれた元のリプライ**がモーダルで表示されます（複数該当する場合は複数）
 - 公式埋め込み（X widgets）に加え、表示できない場合のフォールバック（本文＋元ポストへのリンク）も内蔵
-- エリア・カテゴリ・キーワードでの絞り込み
+- エリア・カテゴリ・キーワードでの絞り込み、ブックマーク・動線、新着 / ランダムおすすめ
 
 ## データについて
 - リプライは X の本体タイムラインに加え、畳まれて表示されない返信も取りこぼさないよう網羅取得し、ID単位でマージしています。
 - 場所が明示されていないおすすめ（例: 「とり天」「ニラ豚」など）は、該当する店舗・名物のスポットにグルーピングしています。
 - 「およその位置」と表示されるスポットは、番地が特定できなかったためエリア内の周辺に配置しています。
 
-## ビルド
-`index.html` はデータを埋め込んだ単一ファイルです。データを更新する場合:
+## 構成
+`index.html` は共通テンプレート（region-spot-map）で、`data/config.json` / `data/spots.json` / `data/videos.json` を実行時に読み込んで描画します（ビルド不要）。
+ブックマーク（グループ分け・動線）、新着スポット / ランダムおすすめ、出典・投稿者・近い順の絞り込みもテンプレート側の機能です。
+
+データを作り直す場合:
 
 ```bash
-python build_spots.py   # data/spots.json を生成
-python build_html.py    # template.html + data → index.html
+python tools/build_spots.py        # リプ → data/spots_legacy.json（旧形式）
+python tools/migrate_to_data.py    # → data/{config,spots,videos}.json
+python validate.py
+python -m http.server 8000         # file:// では fetch できないのでローカルサーバで確認
 ```
 
 ## クレジット

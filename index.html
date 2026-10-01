@@ -1,20 +1,25 @@
 <!DOCTYPE html>
+<!-- region-spot-map テンプレート (ishikawa-spots / vietnam-spots ベース)
+     このファイルをリポ直下に index.html としてコピーするだけで使う。編集は原則不要。
+     表示内容はすべて data/config.json・data/spots.json・data/videos.json から実行時に読む。
+     特別ハイライト(例: ぽんぽこちゃんねる出典の🍃)は config の mark_emoji / mark_note と
+     spots[].mark / videos[].mark で制御(無指定なら機能ごと非表示)。
+     ブックマーク(グループ分け・動線)は localStorage のみで完結し、サーバ側に何も持たない。 -->
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>大分おすすめスポットMAP｜ぽんぽこ回覧板 in 大分</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🍃%3C/text%3E%3C/svg%3E">
-<meta name="description" content="甲賀流忍者ぽんぽこさんの『大分のおすすめ教えて』に集まったリプを、エリア別の地図とインフォグラフィックにまとめました。スポット名にマウスを乗せると元のリプが見られます。">
-<meta property="og:title" content="大分おすすめスポットMAP｜ぽんぽこ回覧板 in 大分">
-<meta property="og:description" content="リプに集まった大分のおすすめスポットをエリア別にマッピング。スポットに触れると元リプが読めます。">
+<title>エリア別おすすめMAP</title>
+<meta name="description" content="">
+<meta property="og:title" content="">
+<meta property="og:description" content="">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
 <style>
 :root{
   --cream:#fbf3e4; --ink:#3a2a1c; --paper:#fffaf0; --line:#e7d8bd;
-  --accent:#e8543f; --accent2:#b07d2a; --shadow:rgba(80,50,20,.18);
+  --accent:#e8543f; --accent2:#b07d2a; --shadow:rgba(80,50,20,.18); --star:#e6a817;
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
@@ -25,69 +30,213 @@ body{
   background-size:22px 22px;
 }
 a{color:var(--accent)}
-header.hero{
-  text-align:center; padding:26px 16px 10px; position:relative;
-}
-.hero h1{
-  margin:0; font-size:clamp(22px,4.4vw,38px); letter-spacing:.02em;
-  text-shadow:2px 2px 0 #fff, 4px 4px 0 var(--line);
-}
+button{font-family:inherit}
+header.hero{ text-align:center; padding:26px 16px 10px; position:relative; }
+.hero h1{ margin:0; font-size:clamp(22px,4.4vw,38px); letter-spacing:.02em;
+  text-shadow:2px 2px 0 #fff, 4px 4px 0 var(--line); }
 .hero .leaf{color:#3a9; }
 .hero p.lead{margin:8px auto 4px; max-width:760px; font-size:14.5px; line-height:1.7; color:#5b4631}
 .hero .meta{font-size:12.5px; color:#8a7350; margin-top:6px}
+/* 「これはなに？」で開く説明。開いた中の「たたむ」で閉じる */
+.about-bar{margin-top:10px}
+.about-btn{border:2px solid var(--line);background:var(--paper);color:#8a7350;border-radius:16px;padding:5px 14px;
+  font-size:13px;font-weight:800;cursor:pointer;box-shadow:2px 2px 0 var(--line);transition:.12s}
+.about-btn:hover{border-color:var(--ink);color:var(--ink)}
+.about-btn[aria-expanded="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.about{max-width:800px;margin:10px auto 0;border:2px dashed var(--line);border-radius:14px;background:var(--paper);
+  padding:10px 16px 12px;animation:pop .16s ease}
+.about[hidden]{display:none}
+.about .meta{margin:8px 0 0}
+.about-close{margin-top:10px;border:none;background:none;color:#8a7350;font-size:12.5px;font-weight:700;cursor:pointer;
+  text-decoration:underline;text-underline-offset:3px}
+.about-close:hover{color:var(--ink)}
 .hero .meta a{font-weight:700; text-decoration:none}
 .hero .meta a:hover{text-decoration:underline}
 .counts{display:inline-flex; gap:14px; margin-top:10px; flex-wrap:wrap; justify-content:center}
 .counts b{font-size:20px; color:var(--accent)}
 .counts span{font-size:11.5px; display:block; color:#8a7350}
 .counts .pill{background:var(--paper); border:2px solid var(--line); border-radius:14px; padding:6px 14px; box-shadow:2px 2px 0 var(--line)}
-
 .wrap{max-width:1180px; margin:0 auto; padding:8px 14px 60px}
 .controls{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:14px 0; justify-content:center}
-.controls input[type=search]{
-  border:2px solid var(--line); background:var(--paper); border-radius:20px; padding:8px 14px;
-  font-size:14px; min-width:200px; outline:none; color:var(--ink)
-}
+.controls input[type=search]{ border:2px solid var(--line); background:var(--paper); border-radius:20px; padding:8px 14px;
+  font-size:14px; min-width:200px; outline:none; color:var(--ink) }
+.controls.sub{margin:14px 0 4px; gap:6px}
+.controls select, .originbar input, .originbar select{ border:2px solid var(--line); background:var(--paper); border-radius:16px;
+  padding:5px 10px; font-size:12.5px; color:var(--ink); font-family:inherit; max-width:100%; outline:none }
+.controls select:focus, .originbar input:focus{border-color:var(--accent2)}
 .chipfilter{display:flex; flex-wrap:wrap; gap:6px; justify-content:center}
-.cfilter{
-  border:2px solid var(--line); background:var(--paper); border-radius:16px; padding:4px 11px;
-  font-size:12.5px; cursor:pointer; user-select:none; transition:.12s; white-space:nowrap
-}
+.cfilter{ border:2px solid var(--line); background:var(--paper); border-radius:16px; padding:4px 11px;
+  font-size:12.5px; cursor:pointer; user-select:none; transition:.12s; white-space:nowrap }
 .cfilter[data-on="1"]{background:var(--ink); color:#fff; border-color:var(--ink)}
 .cfilter .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
-
+.cfilter.bmchip[data-on="1"]{background:var(--star); border-color:var(--star); color:#3a2a1c}
+.cfilter.srcchip[data-on="0"]{opacity:.55}
+/* すべてクリア：チップとは別物であることが一目で分かるよう、破線＋アクセント色にする */
+.clearall{ border:2px dashed var(--accent); background:#fff; color:var(--accent); border-radius:16px;
+  padding:4px 13px; font-size:12.5px; font-weight:800; cursor:pointer; user-select:none; white-space:nowrap;
+  transition:.12s; box-shadow:2px 2px 0 rgba(232,84,63,.22); font-family:inherit; line-height:1.45 }
+.clearall .ic{margin-right:4px; font-weight:900}
+.clearall:hover{ background:var(--accent); color:#fff; box-shadow:1px 1px 0 rgba(232,84,63,.4) }
+.clearall[data-idle="1"]{ opacity:.4; cursor:default; box-shadow:none }
+.clearall[data-idle="1"]:hover{ background:#fff; color:var(--accent) }
+/* 近い順の起点バー */
+.originbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:4px 0 6px;
+  font-size:12.5px;color:#5b4631}
+.originbar[hidden]{display:none}
+.originbar b{background:var(--paper);border:2px dashed var(--accent2);border-radius:14px;padding:3px 10px;color:var(--accent2)}
+.originbar button{border:2px solid var(--line);background:var(--paper);border-radius:14px;padding:4px 10px;font-size:12px;
+  cursor:pointer;color:var(--ink)}
+.originbar button:hover{border-color:var(--ink)}
+.originbar input{min-width:170px}
 #map{height:60vh; min-height:380px; border:3px solid var(--ink); border-radius:16px;
   box-shadow:5px 5px 0 var(--shadow); background:#cfe3d8}
-.leaflet-popup-content{margin:10px 12px; font-size:13px}
-.pop-name{font-weight:800; font-size:14px; margin-bottom:3px}
-.pop-area{font-size:11px; color:#8a7350}
-.pop-btn{display:inline-block;margin-top:8px;background:var(--accent);color:#fff;border:none;
-  border-radius:14px;padding:5px 12px;font-size:12px;cursor:pointer;font-weight:700}
-
+/* ズームすると自動表示されるスポット名ラベル（タップ判定も兼ねる） */
+.leaflet-tooltip.spot-label{ background:var(--paper); color:var(--ink); border:1.5px solid var(--ink);
+  border-radius:9px; padding:2px 8px; font-family:inherit; font-size:11.5px; font-weight:700; line-height:1.4;
+  white-space:nowrap; box-shadow:1.5px 1.5px 0 var(--shadow) }
+.leaflet-tooltip.spot-label.leaflet-tooltip-top:before{border-top-color:var(--ink)}
+.leaflet-tooltip.spot-label.leaflet-interactive{cursor:pointer}
+.leaflet-tooltip.spot-label .ldot{display:inline-block;width:7px;height:7px;border-radius:50%;
+  margin-right:5px;vertical-align:middle}
+/* 動線の順番マーカー */
+.rt-num{background:none;border:none}
+.rt-num span{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;
+  color:#fff;font-weight:900;font-size:11.5px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:pointer;
+  font-family:inherit}
+/* 縮尺バー: サイトの配色（墨色の線・クリーム地）に合わせる */
+.leaflet-control-scale{margin-left:10px;margin-bottom:10px}
+.leaflet-control-scale-line{background:rgba(255,250,240,.85);border:1.5px solid var(--ink);border-top:none;
+  color:var(--ink);font-family:inherit;font-size:10.5px;font-weight:700;line-height:1.3;padding:1px 5px 0;
+  box-shadow:1.5px 1.5px 0 var(--shadow)}
+.origin-pin{background:none;border:none}
+.origin-pin span{display:block;width:16px;height:16px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+  background:var(--ink);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .legend-note{font-size:12px;color:#8a7350;text-align:center;margin:12px 0 4px}
-
+.empty-note{margin-top:22px;border:2px dashed var(--line);border-radius:14px;background:var(--paper);
+  padding:22px 16px;text-align:center;font-size:13px;line-height:1.8;color:#8a7350}
+/* 一覧のタブ（エリア別 / ブックマーク） */
+.tabs{display:flex;gap:6px;margin-top:16px;border-bottom:3px solid var(--ink);padding:0 6px}
+/* 未選択タブは地のクリームより暗い灰色にして、選択中(墨色)との差をはっきりさせる */
+.tab{border:2px solid #cfc8bb;border-bottom:none;background:#dcd6ca;border-radius:12px 12px 0 0;
+  padding:8px 16px;font-size:13.5px;font-weight:800;cursor:pointer;color:#7a6f60;position:relative;top:3px;transition:.12s}
+.tab:hover{background:#cfc8bb;color:var(--ink)}
+.tab[data-on="1"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tab[data-on="1"]:hover{background:var(--ink)}
+.tab .cnt{font-size:11px;background:#bfb8aa;color:#3a2a1c;border-radius:10px;padding:1px 7px;margin-left:5px}
+.tab[data-on="1"] .cnt{background:var(--star)}
+.panel[hidden]{display:none}
 .area-block{margin-top:22px; border:2px solid var(--line); border-radius:14px; background:var(--paper);
   box-shadow:3px 3px 0 var(--line); overflow:hidden}
 .area-head{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;
   border-bottom:2px dashed var(--line)}
-.area-head .swatch{width:16px;height:16px;border-radius:50%;border:2px solid #00000022}
+.area-head .swatch{width:16px;height:16px;border-radius:50%;border:2px solid #00000022;flex:none}
 .area-head h2{margin:0;font-size:16px;flex:1}
 .area-head .n{font-size:12px;color:#8a7350;background:var(--cream);border:1px solid var(--line);
   border-radius:12px;padding:2px 9px}
 .spotgrid{display:flex;flex-wrap:wrap;gap:8px;padding:13px 14px}
-.spot{
-  border:2px solid var(--line); background:var(--cream); border-radius:13px; padding:7px 11px;
-  cursor:pointer; transition:.12s; max-width:100%; position:relative
-}
+.spot{ border:2px solid var(--line); background:var(--cream); border-radius:13px; padding:7px 34px 7px 11px;
+  cursor:pointer; transition:.12s; max-width:100%; position:relative }
 .spot:hover{transform:translate(-1px,-1px); box-shadow:2px 2px 0 var(--shadow); border-color:var(--accent)}
 .spot .nm{font-weight:700;font-size:13.5px}
 .spot .ct{font-size:10.5px;color:#8a7350;margin-left:4px}
 .spot .approx{font-size:10px;color:#b07d2a}
-.spot .tw{font-size:10.5px;color:#1d9bf0;font-weight:700;margin-left:6px}
-
+.spot .yt{font-size:10.5px;color:#e62117;font-weight:700;margin-left:6px}
+.spot .xm{font-size:10.5px;color:#111;font-weight:700;margin-left:6px}
+.spot .dist{font-size:11px;color:#2f7d4f;font-weight:800;margin-left:6px}
+/* ★ボタン（一覧タイル・カルーセル・モーダル共通） */
+.bm{border:none;background:none;cursor:pointer;color:#c8b894;font-size:18px;line-height:1;padding:2px 4px;
+  transition:.12s;border-radius:8px}
+.bm:hover{color:var(--star);transform:scale(1.15)}
+.bm.on{color:var(--star)}
+.spot .bm{position:absolute;right:6px;top:50%;transform:translateY(-50%)}
+.spot .bm:hover{transform:translateY(-50%) scale(1.15)}
+.bmbtn{display:inline-flex;align-items:center;gap:5px;background:var(--paper);color:var(--ink);
+  border:2px solid var(--line);border-radius:15px;padding:6px 12px;font-size:12.5px;font-weight:800;
+  cursor:pointer;font-family:inherit;transition:.12s}
+.bmbtn:hover{border-color:var(--star)}
+.bmbtn.on{background:var(--star);border-color:var(--star)}
+/* モーダル内のグループチップ */
+.bm-groups{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-4px 0 12px;font-size:12px;color:#8a7350}
+.gchip{border:2px solid var(--line);background:var(--paper);border-radius:14px;padding:3px 10px;font-size:12px;
+  cursor:pointer;color:var(--ink);font-family:inherit;display:inline-flex;align-items:center;gap:5px}
+.gchip .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.gchip[data-on="1"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.gchip.new{border-style:dashed;color:#8a7350}
+/* ブックマークパネル */
+.bm-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:16px;
+  font-size:12.5px;color:#8a7350;line-height:1.6}
+.btn{border:2px solid var(--ink);background:var(--paper);color:var(--ink);border-radius:15px;padding:6px 14px;
+  font-size:12.5px;font-weight:800;cursor:pointer;box-shadow:2px 2px 0 var(--shadow);transition:.12s;white-space:nowrap}
+.btn:hover{background:var(--ink);color:#fff}
+.btn:disabled{opacity:.4;cursor:default;box-shadow:none}
+.btn:disabled:hover{background:var(--paper);color:var(--ink)}
+.grp{margin-top:16px;border:2px solid var(--line);border-radius:14px;background:var(--paper);
+  box-shadow:3px 3px 0 var(--line);overflow:hidden}
+.grp[data-active="1"]{border-color:var(--star);box-shadow:3px 3px 0 var(--star)}
+.grp-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:2px dashed var(--line);flex-wrap:wrap;cursor:pointer}
+.grp-head .swatch{width:16px;height:16px;border-radius:50%;border:2px solid #00000022;flex:none}
+.grp-head .gname{margin:0;font-size:15.5px;font-weight:800;flex:1;min-width:120px;word-break:break-all}
+.grp-head input.gname{border:2px solid var(--accent2);border-radius:8px;padding:2px 8px;font:inherit;font-size:15px;background:#fff;
+  color:var(--ink);outline:none}
+.grp-head .n{font-size:12px;color:#8a7350;background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:2px 9px}
+.grp-head .badge{font-size:10.5px;background:var(--star);color:#3a2a1c;border-radius:10px;padding:2px 8px;font-weight:800}
+.gtools{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.gtools button,.rtools button{border:1.5px solid var(--line);background:#fff;border-radius:9px;padding:3px 8px;font-size:12px;
+  cursor:pointer;color:var(--ink);line-height:1.4;transition:.12s;white-space:nowrap}
+.gtools button:hover,.rtools button:hover{border-color:var(--ink)}
+.gtools button:disabled,.rtools button:disabled{opacity:.3;cursor:default}
+.gtools button:disabled:hover,.rtools button:disabled:hover{border-color:var(--line)}
+.gtools button.line[data-on="1"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.gtools button.danger{color:var(--accent);border-color:rgba(232,84,63,.5)}
+.gtools button.danger.confirm{background:var(--accent);color:#fff;border-color:var(--accent)}
+.grp-body{padding:6px 10px 10px}
+.grp-empty{font-size:12.5px;color:#8a7350;padding:10px 6px;line-height:1.7}
+.bm-row{display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px dashed var(--line)}
+.bm-row:last-child{border-bottom:none}
+.bm-row .num{flex:none;width:22px;height:22px;border-radius:50%;color:#fff;font-weight:900;font-size:11.5px;
+  display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.bm-row .nm{font-weight:700;font-size:13.5px;cursor:pointer;flex:1;min-width:0}
+.bm-row .nm:hover{color:var(--accent);text-decoration:underline}
+.bm-row .ct{font-size:10.5px;color:#8a7350;white-space:nowrap}
+.rtools{display:flex;gap:3px;flex:none}
+/* ランダムおすすめ（カルーセル）。地図が画面外に押し出されないよう高さは固定 */
+.reco{margin:6px 0 0;position:relative}
+.reco-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 2px 6px}
+.reco-head .ttl{font-weight:800;font-size:14px}
+.reco-head .pg{font-size:11px;color:#8a7350;flex:1;white-space:nowrap}
+#reco{margin-top:12px}
+.reco-head button{border:2px solid var(--line);background:var(--paper);border-radius:14px;padding:3px 10px;font-size:12px;
+  cursor:pointer;color:var(--ink)}
+.reco-head button:hover{border-color:var(--ink)}
+.reco-wrap{position:relative}
+.reco-track{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 8px;scrollbar-width:thin}
+.reco-card{flex:0 0 300px;max-width:88vw;scroll-snap-align:start;height:168px;display:flex;flex-direction:column;
+  border:2px solid var(--line);background:var(--paper);border-radius:14px;padding:10px 12px;box-shadow:3px 3px 0 var(--line)}
+.rc-top{display:flex;gap:8px;align-items:flex-start}
+.rc-ttl{flex:1;min-width:0}
+.rc-name{font-weight:800;font-size:14px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;cursor:pointer}
+.rc-name:hover{color:var(--accent)}
+.rc-sub{font-size:11px;color:#8a7350;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-added{display:inline-block;font-size:10px;font-weight:800;color:#2f7d4f;background:rgba(58,170,110,.12);
+  border:1px solid rgba(58,170,110,.45);border-radius:8px;padding:0 6px;margin-left:4px;vertical-align:1px}
+.rc-added.init{color:#8a7350;background:none;border-color:var(--line)}
+.rc-thumb{width:88px;height:50px;object-fit:cover;border-radius:8px;border:1.5px solid var(--line);flex:none;background:#000}
+.rc-desc{font-size:12px;line-height:1.55;color:#5b4631;margin-top:6px;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:3;-webkit-box-orient:vertical;flex:1}
+.rc-foot{display:flex;align-items:center;gap:6px;margin-top:6px}
+.rc-src{font-size:10.5px;font-weight:700;color:#8a7350;flex:1}
+.rc-src .yt{color:#e62117}.rc-src .xm{color:#111}
+.rc-btn{border:2px solid var(--ink);background:var(--paper);color:var(--ink);border-radius:13px;padding:4px 10px;
+  font-size:12px;font-weight:800;cursor:pointer;transition:.12s}
+.rc-btn:hover{background:var(--ink);color:#fff}
+.reco-nav{position:absolute;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:50%;
+  border:2px solid var(--ink);background:var(--paper);color:var(--ink);font-size:20px;font-weight:900;line-height:1;
+  cursor:pointer;box-shadow:2px 2px 0 var(--shadow);z-index:2;display:flex;align-items:center;justify-content:center;padding:0 0 2px}
+.reco-nav.prev{left:-6px}.reco-nav.next{right:-6px}
+.reco-nav:hover{background:var(--ink);color:#fff}
+.reco-show{text-align:center;margin:4px 0 0}
+.reco-show button{border:none;background:none;color:#8a7350;font-size:12px;cursor:pointer;text-decoration:underline}
 footer{text-align:center;font-size:11.5px;color:#8a7350;padding:24px 14px}
-
-/* modal */
 .backdrop{position:fixed;inset:0;background:rgba(40,25,10,.5);display:none;z-index:1000;
   align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
 .backdrop.on{display:flex}
@@ -100,52 +249,141 @@ footer{text-align:center;font-size:11.5px;color:#8a7350;padding:24px 14px}
 .modal-head .sub{font-size:12px;color:#8a7350;margin-top:3px}
 .modal-head .x{background:none;border:none;font-size:24px;cursor:pointer;color:var(--ink);line-height:1}
 .modal-body{padding:12px 16px 16px;max-height:70vh;overflow:auto}
+.modal-actions{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 11px}
+.mapjump{display:inline-flex;align-items:center;gap:5px;background:var(--paper);color:var(--ink);
+  border:2px solid var(--ink);border-radius:15px;padding:6px 14px;font-size:12.5px;font-weight:800;
+  cursor:pointer;box-shadow:2px 2px 0 var(--shadow);font-family:inherit;transition:.12s}
+.mapjump:hover{background:var(--ink);color:#fff}
 .modal-desc{font-size:13.5px;line-height:1.7;background:var(--cream);border:1px solid var(--line);
   border-radius:10px;padding:10px 12px;margin-bottom:12px}
 .modal-note{font-size:11.5px;color:#b07d2a;margin:-6px 0 12px}
+/* mark_emoji 付きスポットの注記（例: 🍃 ぽんぽこちゃんねる出典） */
+.mark-note{font-size:12.5px;font-weight:700;color:#2f7d4f;background:rgba(58,170,110,.10);
+  border:1.5px solid rgba(58,170,110,.45);border-radius:10px;padding:8px 12px;margin-bottom:12px;line-height:1.6}
+.modal-info{font-size:12.5px;line-height:1.8;border:1px dashed var(--line);border-radius:10px;
+  padding:8px 12px;margin-bottom:12px;background:#fff}
+.hours-week{display:grid;grid-template-columns:auto 1fr;gap:0 12px;margin:2px 0 2px 1.5em;
+  font-size:12px;line-height:1.65}
+.hours-week .d{color:#8a7350}
+.hours-week .closed{color:var(--accent);font-weight:700}
 .reply-label{font-size:12px;color:#8a7350;font-weight:700;margin:10px 0 6px}
-.fallback{border:2px dashed var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:#fff}
-.fallback .fb-user{font-weight:700;font-size:12.5px;color:#5b4631}
-.fallback .fb-text{font-size:13px;line-height:1.6;white-space:pre-wrap;margin:5px 0}
-.fallback .fb-link{font-size:11.5px}
-.embed-wrap{margin:6px 0}
+.embed-wrap{margin:6px 0 14px}
+.yt-frame{width:100%;aspect-ratio:16/9;border:2px solid var(--line);border-radius:10px;background:#000;display:block}
+.yt-cap{border:2px dashed var(--line);border-top:none;border-radius:0 0 10px 10px;padding:7px 10px;margin:-4px 2px 0;background:#fff}
+.yt-cap .cap-title{font-weight:700;font-size:12.5px;line-height:1.5;color:#5b4631}
+.yt-cap .cap-ch{font-size:11px;color:#8a7350;margin-top:2px}
+.yt-cap .cap-link{font-size:11.5px}
+.x-card{border:2px solid var(--line);border-radius:10px;padding:9px 12px;margin:6px 0 10px;background:#fff}
+.x-card .x-author{font-weight:700;font-size:12.5px}
+.x-card .x-date{color:#8a7350;font-size:11px;margin-left:6px}
+.x-card .x-quote{font-size:12.5px;line-height:1.6;margin-top:4px;color:#5b4631}
+.x-card .x-link{font-size:11.5px}
+.x-card .x-gated{font-size:11px;line-height:1.5;color:#b07d2a;margin-top:6px}
 .loading{font-size:12px;color:#8a7350;padding:6px 2px}
-@media(max-width:600px){
-  #map{height:52vh}
-  .hero h1{text-shadow:1px 1px 0 #fff,2px 2px 0 var(--line)}
-}
+.load-error{border:2px solid var(--accent);border-radius:14px;background:var(--paper);padding:16px;margin-top:22px;font-size:13.5px;line-height:1.7}
+/* トースト（alert の代わり） */
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;
+  border-radius:14px;padding:9px 16px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.2s;z-index:2000;
+  max-width:90vw;box-shadow:3px 3px 0 var(--shadow)}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+@media(max-width:600px){ #map{height:52vh} .hero h1{text-shadow:1px 1px 0 #fff,2px 2px 0 var(--line)}
+  .cfilter,.clearall{padding:7px 12px; font-size:13px}
+  .leaflet-tooltip.spot-label{font-size:11px; padding:2px 6px}
+  .reco-card{flex-basis:84vw;height:138px;padding:8px 10px}
+  .rc-name{-webkit-line-clamp:1;font-size:13.5px} .rc-desc{-webkit-line-clamp:2;margin-top:4px} .rc-thumb{width:72px;height:41px}
+  .reco-head{margin-bottom:4px} .reco-track{padding-bottom:4px}
+  .reco-nav{display:none}
+  .tab{padding:8px 12px;font-size:13px}
+  .bm-row .ct{display:none} }
 </style>
 </head>
 <body>
 <header class="hero">
-  <h1><span class="leaf">🍃</span> 大分おすすめスポット MAP</h1>
-  <p class="lead">甲賀流忍者ぽんぽこさんの「<a href="https://x.com/ponpokoka/status/2069925891178971414" target="_blank" rel="noopener">大分のおすすめ情報教えてほしーい！！</a>」に集まったリプライを、<b>エリア別の地図</b>と一覧にまとめました。スポット名を<b>クリック（タップ）</b>すると、元のリプライが表示されます。</p>
+  <h1 id="h-title"></h1>
+  <div class="about-bar"><button class="about-btn" id="about-btn" type="button" aria-expanded="false" aria-controls="about">❓ これはなに？</button></div>
+  <div class="about" id="about" hidden>
+    <p class="lead" id="h-lead"></p>
+    <p class="meta" id="h-meta"></p>
+    <button class="about-close" id="about-close" type="button">▲ たたむ</button>
+  </div>
   <div class="counts">
     <div class="pill"><b id="cnt-spot">0</b><span>スポット</span></div>
     <div class="pill"><b id="cnt-area">0</b><span>エリア</span></div>
-    <div class="pill"><b id="cnt-reply">0</b><span>参照したリプ</span></div>
+    <div class="pill" id="pill-video" style="display:none"><b id="cnt-video">0</b><span>出典動画</span></div>
+    <div class="pill" id="pill-x" style="display:none"><b id="cnt-x">0</b><span>Xでの言及</span></div>
   </div>
-  <p class="meta">出典: <a href="https://x.com/ponpokoka/status/2069925891178971414" target="_blank" rel="noopener">@ponpokoka のポスト</a> へのリプライ（非公式ファンメイド・有志まとめ）</p>
 </header>
 
 <div class="wrap">
+  <!-- 新着スポット：追加日の新しい順に5件ずつページ送り -->
+  <section class="reco" id="new" hidden>
+    <div class="reco-head"><span class="ttl">🆕 新着スポット</span><span class="pg" id="new-pg"></span>
+      <button id="new-next" type="button">▶ 次の5件を見る</button>
+      <button id="new-hide" type="button">隠す</button></div>
+    <div class="reco-wrap">
+      <button class="reco-nav prev" id="new-prev" type="button" aria-label="前へ">‹</button>
+      <div class="reco-track" id="new-track"></div>
+      <button class="reco-nav next" id="new-nextc" type="button" aria-label="次へ">›</button>
+    </div>
+  </section>
+  <div class="reco-show" id="new-show" hidden><button type="button">🆕 新着スポットを表示する</button></div>
+
+  <!-- ランダムおすすめ：詳細モーダルの縮約版を5件、横スクロールで -->
+  <section class="reco" id="reco" hidden>
+    <div class="reco-head"><span class="ttl">🎲 ランダムおすすめ</span>
+      <button id="reco-shuffle" type="button">🔀 別の5件を見る</button>
+      <button id="reco-hide" type="button">隠す</button></div>
+    <div class="reco-wrap">
+      <button class="reco-nav prev" id="reco-prev" type="button" aria-label="前へ">‹</button>
+      <div class="reco-track" id="reco-track"></div>
+      <button class="reco-nav next" id="reco-nextc" type="button" aria-label="次へ">›</button>
+    </div>
+  </section>
+  <div class="reco-show" id="reco-show" hidden><button type="button">🎲 ランダムおすすめを表示する</button></div>
+
   <div class="controls">
     <input type="search" id="search" placeholder="🔍 スポット名・説明で検索">
     <div class="chipfilter" id="catfilter"></div>
+    <button class="clearall" id="clear-cat" data-idle="0" title="ジャンルの選択をすべて解除する"><span class="ic">↺</span>ジャンルをすべてクリア</button>
   </div>
-
   <div id="map"></div>
-  <p class="legend-note">📍 マーカーの色＝エリア。密集地はまとめて表示され、拡大すると分かれます。マーカーをクリックすると詳細が開きます。</p>
+  <p class="legend-note"><span>📍 マーカーの色＝エリア。密集地はまとめて表示され、拡大すると分かれます。拡大するとスポット名が自動で表示され、マーカーか名前をタップすると詳細が開きます。</span><span id="legend-extra"></span></p>
 
-  <div class="chipfilter" id="areafilter" style="margin-top:14px"></div>
-
-  <div id="list"></div>
+  <div class="controls sub">
+    <div class="chipfilter" id="srcfilter" title="出典の種類で絞り込む"></div>
+    <select id="author" title="おすすめした人で絞り込む"><option value="">👤 おすすめした人: すべて</option></select>
+    <select id="sort" title="一覧の並び順">
+      <option value="area">↕ 並び順: エリア別（標準）</option>
+      <option value="near">📏 並び順: 指定した場所から近い順</option>
+    </select>
+    <div class="cfilter bmchip" id="bm-only" data-on="0" title="ブックマークしたスポットだけ表示する">⭐ ブックマークのみ <span id="bm-only-n"></span></div>
+  </div>
+  <div class="originbar" id="originbar" hidden>
+    <span>起点:</span><b id="origin-label">未設定</b>
+    <button type="button" id="org-here">📍 現在地</button>
+    <button type="button" id="org-center">🎯 いまの地図の中心</button>
+    <input list="spot-dl" id="org-spot" placeholder="スポット名で起点を指定" autocomplete="off">
+    <datalist id="spot-dl"></datalist>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" id="tab-areas" data-on="1" type="button">📋 エリア別一覧</button>
+    <button class="tab" id="tab-bm" data-on="0" type="button">⭐ ブックマーク<span class="cnt" id="bm-count">0</span></button>
+  </div>
+  <div class="panel" id="panel-areas">
+    <div class="chipfilter" id="areafilter" style="margin-top:14px"></div>
+    <div id="list"></div>
+  </div>
+  <div class="panel" id="panel-bm" hidden>
+    <div class="bm-toolbar">
+      <span>★ を押すと<b id="bm-active-name">（追加先グループ）</b>に入ります。グループの見出しをタップすると追加先を切り替えられます。<br>
+        グループは最大10個・各100件。データはこのブラウザにだけ保存され、ログインは不要です（ブラウザのデータを消すと消えます）。</span>
+      <button class="btn" id="bm-newgrp" type="button">＋ グループを作成</button>
+    </div>
+    <div id="bmlist"></div>
+  </div>
 </div>
 
-<footer>
-  🍃 ぽんぽこ回覧板 in 大分 応援ファンメイド企画 / データ出典: X上のリプライ ・ 地図: © OpenStreetMap contributors<br>
-  位置に「およその位置」と付いたものは番地未確定のため周辺に配置しています。
-</footer>
+<footer id="h-footer"></footer>
 
 <div class="backdrop" id="backdrop">
   <div class="modal" role="dialog" aria-modal="true">
@@ -156,154 +394,679 @@ footer{text-align:center;font-size:11.5px;color:#8a7350;padding:24px 14px}
     <div class="modal-body" id="m-body"></div>
   </div>
 </div>
+<div class="toast" id="toast" role="status"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script>window.twttr=(function(d,s,id){var t,js,fjs=d.getElementsByTagName(s)[0];if(d.getElementById(id)){return window.twttr;}js=d.createElement(s);js.id=id;js.src="https://platform.twitter.com/widgets.js";fjs.parentNode.insertBefore(js,fjs);t=window.twttr||{};t._e=[];t.ready=function(f){t._e.push(f);};return t;}(document,"script","twitter-wjs"));</script>
 <script>
-window.__OITA__ = {"areas": [{"id": "oita", "name": "大分市・会場周辺", "lat": 33.2375, "lng": 131.609, "color": "#e8543f"}, {"id": "saganoseki", "name": "佐賀関", "lat": 33.254, "lng": 131.887, "color": "#d88c2a"}, {"id": "beppu", "name": "別府市", "lat": 33.2845, "lng": 131.491, "color": "#e0489a"}, {"id": "yufuin", "name": "由布院・湯布院", "lat": 33.264, "lng": 131.355, "color": "#7b5cd6"}, {"id": "kokonoe", "name": "九重・くじゅう", "lat": 33.182, "lng": 131.24, "color": "#2f9e7d"}, {"id": "takada", "name": "豊後高田", "lat": 33.556, "lng": 131.447, "color": "#3f7fd6"}, {"id": "nakatsu", "name": "中津", "lat": 33.598, "lng": 131.188, "color": "#c0455e"}, {"id": "usa", "name": "宇佐", "lat": 33.526, "lng": 131.349, "color": "#9c6b1f"}, {"id": "hita", "name": "日田", "lat": 33.321, "lng": 130.941, "color": "#1f9c95"}, {"id": "usuki", "name": "臼杵", "lat": 33.126, "lng": 131.805, "color": "#6f8f2a"}, {"id": "saiki", "name": "佐伯", "lat": 32.96, "lng": 131.9, "color": "#2a6f8f"}, {"id": "ono", "name": "豊後大野", "lat": 32.977, "lng": 131.401, "color": "#8f5a2a"}, {"id": "hiji", "name": "日出町", "lat": 33.37, "lng": 131.535, "color": "#d64f7f"}, {"id": "kusu", "name": "玖珠", "lat": 33.284, "lng": 131.149, "color": "#5a8f2a"}, {"id": "taketa", "name": "竹田・由布(長湯/塚原)", "lat": 33.084, "lng": 131.338, "color": "#2a8f6f"}, {"id": "kunisaki", "name": "国東・大分空港", "lat": 33.479, "lng": 131.737, "color": "#8f2a6f"}, {"id": "drive", "name": "ドライブ・広域", "lat": 33.09, "lng": 131.25, "color": "#6b6b6b"}, {"id": "meibutsu", "name": "大分名物（県全域）", "lat": 33.23, "lng": 131.62, "color": "#b07d2a"}], "spots": [{"slug": "venue", "name": "iichikoグランシアタ（会場）", "area": "oita", "cat": "会場", "lat": 33.2382, "lng": 131.6071, "approx": false, "desc": "回覧板 in 大分の会場。大分県立総合文化センター内のホール。ここを起点に各エリアへ。", "tweets": []}, {"slug": "gosyado", "name": "五車堂", "area": "oita", "cat": "グルメ", "lat": 33.2342, "lng": 131.6068, "approx": true, "desc": "大分駅前商店街のレトロ食堂。ボリューム満点。", "tweets": ["2069932595518038133"]}, {"slug": "lands", "name": "ランズ珈琲（ランズカフェ）", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.235, "lng": 131.6075, "approx": true, "desc": "駅近で復活したオシャれカフェ。ご飯もパフェも人気、パフェが大きい。", "tweets": ["2069932595518038133", "2069928173631062046", "2069937306694566245"]}, {"slug": "souskisen", "name": "純喫茶 草子洗", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2388, "lng": 131.6085, "approx": true, "desc": "会場近くの商店街のレトロ純喫茶。ご飯も美味しい（月・金休）。", "tweets": ["2069940405924401222"]}, {"slug": "kawai", "name": "珈琲かわい", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.239, "lng": 131.608, "approx": true, "desc": "会場近くの商店街の喫茶店。マスター一人の良き雰囲気。", "tweets": ["2069954093431595481"]}, {"slug": "banjiro", "name": "珈琲の店 ばんぢろ", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.236, "lng": 131.6095, "approx": true, "desc": "大分駅近・会場徒歩圏のレトロ喫茶。猫が徘徊、冷珈琲が名物。", "tweets": ["2070027808513134874"]}, {"slug": "entree", "name": "あんとれ", "area": "oita", "cat": "グルメ", "lat": 33.237, "lng": 131.6045, "approx": true, "desc": "若草公園近くのエモい洋食屋。とり天・釜飯御膳が人気。", "tweets": ["2069958126691082325", "2070120834421702821"]}, {"slug": "irimameya", "name": "煎豆屋", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2338, "lng": 131.606, "approx": true, "desc": "大分駅前のレトロカフェ。カフェオレが絶品。", "tweets": ["2069942292207812770"]}, {"slug": "tautona", "name": "タウトナコーヒー", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2365, "lng": 131.61, "approx": true, "desc": "街中のおすすめコーヒー店。", "tweets": ["2069969938966872343"]}, {"slug": "kingyoya", "name": "金魚屋コーヒー", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2358, "lng": 131.6105, "approx": true, "desc": "大分街中の雰囲気の良いカフェ。", "tweets": ["2070144981927649582", "2070041395507962010"]}, {"slug": "ten_coffee", "name": "10 COFFEE BREWERS", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2362, "lng": 131.611, "approx": true, "desc": "雰囲気の良いカフェ。外観も見てほしい一軒。", "tweets": ["2070144981927649582"]}, {"slug": "kamoshika", "name": "カモシカ書店", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2352, "lng": 131.6052, "approx": true, "desc": "飲み物も飲めるブックカフェ。古いものが置かれた良き空間。", "tweets": ["2069931880414429657", "2070144981927649582", "2070124910027141393"]}, {"slug": "bareishoten", "name": "Bareishoten", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2356, "lng": 131.6058, "approx": true, "desc": "静かで雰囲気の良いブックカフェ。", "tweets": ["2069931880414429657"]}, {"slug": "mimatsu", "name": "みまつ珈琲店", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.2345, "lng": 131.6088, "approx": true, "desc": "自家焙煎の喫茶店。雰囲気がとても良い。", "tweets": ["2069990893311115529"]}, {"slug": "oufu", "name": "王府（ニラ豚発祥）", "area": "oita", "cat": "グルメ", "lat": 33.2125, "lng": 131.636, "approx": false, "desc": "大分市高城。大分名物ニラ豚の元祖店。提供スピードが爆速。", "tweets": ["2069945471704187368", "2069969938966872343", "2070102608032014666", "2069985761395626189", "2069986443205001217", "2069943979584688565"]}, {"slug": "honoo", "name": "大衆中華 炎", "area": "oita", "cat": "グルメ", "lat": 33.219, "lng": 131.625, "approx": false, "desc": "下郡。王府の味を継ぐニラ豚。提供が1〜2分と爆速で番組でも紹介。", "tweets": ["2069972806046294035"]}, {"slug": "ikkotsuya", "name": "一骨家", "area": "oita", "cat": "グルメ", "lat": 33.227, "lng": 131.595, "approx": false, "desc": "濃厚豚骨の大分ラーメン。トロ肉ラーメンが推し。", "tweets": ["2069939152247050647"]}, {"slug": "yoichi", "name": "二代目 与一（りゅうきゅう丼発祥）", "area": "oita", "cat": "グルメ", "lat": 33.236, "lng": 131.6075, "approx": false, "desc": "中央町。関アジを使うりゅうきゅう丼の発祥店。", "tweets": ["2069952785588834464", "2069929189323800602", "2070168340543508935", "2069926370969546983"]}, {"slug": "kotsukotsuan", "name": "こつこつ庵", "area": "oita", "cat": "グルメ", "lat": 33.2378, "lng": 131.6098, "approx": true, "desc": "中心街の郷土料理居酒屋。手近に大分名物を一気に押さえられる。", "tweets": ["2069927622851850313"]}, {"slug": "funai_onsen", "name": "府内温泉", "area": "oita", "cat": "温泉", "lat": 33.238, "lng": 131.6075, "approx": true, "desc": "大分中心街の温泉。", "tweets": ["2069927622851850313"]}, {"slug": "blossom", "name": "ブラッサム大分（露天風呂）", "area": "oita", "cat": "温泉", "lat": 33.2342, "lng": 131.6055, "approx": false, "desc": "大分駅前ホテル。地上80mの露天風呂の眺めが最高。", "tweets": ["2070055256076275851"]}, {"slug": "midori", "name": "みどり牛乳 直売所", "area": "oita", "cat": "グルメ", "lat": 33.234, "lng": 131.6062, "approx": true, "desc": "大分駅前にできた直売所。コーヒー牛乳をぜひ。", "tweets": ["2069940664360693824"]}, {"slug": "tokiha_siren", "name": "トキハ本店 ミュージックサイレン", "area": "oita", "cat": "レトロ", "lat": 33.2378, "lng": 131.607, "approx": false, "desc": "府内町・会場至近。今も稼働する珍しいミュージックサイレン（10/12/19時）。", "tweets": ["2070104598212481165"]}, {"slug": "bunbun", "name": "ぶんぶん童子（大分駅モニュメント）", "area": "oita", "cat": "レトロ", "lat": 33.2335, "lng": 131.6068, "approx": false, "desc": "JR大分駅の改札横、顔は子ども・体はミツバチのキモかわオブジェ。", "tweets": ["2069954997144711537"]}, {"slug": "takoyaki_jiro", "name": "たこ焼きじろー", "area": "oita", "cat": "グルメ", "lat": 33.235, "lng": 131.6048, "approx": true, "desc": "中トロタイプの塩たこ焼きがおすすめ。", "tweets": ["2069990365915164701"]}, {"slug": "tettako", "name": "てったこ", "area": "oita", "cat": "グルメ", "lat": 33.2348, "lng": 131.6042, "approx": true, "desc": "大分といえばのたこ焼き。小粒で食べやすくトッピング豊富。", "tweets": ["2069981876723527700", "2069990365915164701"]}, {"slug": "naruto_udon", "name": "鳴門うどん", "area": "oita", "cat": "グルメ", "lat": 33.233, "lng": 131.608, "approx": true, "desc": "柔らかい大分うどん。玉追加がトリプルまで無料。", "tweets": ["2069931510988407132", "2070037224356483548", "2070144981927649582"]}, {"slug": "maruyama", "name": "キッチン丸山（とり天発祥）", "area": "oita", "cat": "グルメ", "lat": 33.23, "lng": 131.613, "approx": true, "desc": "とり天発祥とされるお店。", "tweets": ["2070124910027141393"]}, {"slug": "takasakiyama", "name": "高崎山自然動物園", "area": "oita", "cat": "動物", "lat": 33.252, "lng": 131.668, "approx": false, "desc": "野生のニホンザルに大量に会える。うみたまごの隣。", "tweets": ["2070148506489413663", "2069959228497031277", "2070070671749829023", "2069946229392544012"]}, {"slug": "umitamago", "name": "うみたまご（水族館）", "area": "oita", "cat": "動物", "lat": 33.2535, "lng": 131.67, "approx": false, "desc": "イルカ・アシカ・ペリカン。雨でも楽しめる人気水族館。", "tweets": ["2070148506489413663", "2069952433862947252", "2069934017429029181", "2069928007402450946", "2069993359805169968"]}, {"slug": "opam", "name": "OPAM 大分県立美術館", "area": "oita", "cat": "観光", "lat": 33.236, "lng": 131.612, "approx": false, "desc": "会場至近の県立美術館。", "tweets": ["2070070671749829023"]}, {"slug": "cardlab", "name": "カードラボ大分店", "area": "oita", "cat": "観光", "lat": 33.2345, "lng": 131.609, "approx": true, "desc": "6/26オープン予定のカードショップ（ネタ枠）。", "tweets": ["2069944035658326374"]}, {"slug": "marutamaya", "name": "丸玉屋洋菓子店", "area": "oita", "cat": "雑貨・土産", "lat": 33.249, "lng": 131.579, "approx": false, "desc": "生石・オーシャンビューの洋菓子店。クッキーボトルが可愛くて美味しい。", "tweets": ["2069954704063463729"]}, {"slug": "seihou", "name": "西方の湯", "area": "oita", "cat": "温泉", "lat": 33.248, "lng": 131.58, "approx": true, "desc": "西大分。絶景露天とサウナ。鍾乳洞サウナも。", "tweets": ["2069935196712194053"]}, {"slug": "kajuen", "name": "喫茶 花樹苑", "area": "oita", "cat": "カフェ・喫茶", "lat": 33.247, "lng": 131.587, "approx": false, "desc": "西大分のレトロ喫茶。昭和ナポリタンが名物。", "tweets": ["2070089992526049791"]}, {"slug": "hover", "name": "大分第一ホーバードライブ（ホーバークラフト）", "area": "oita", "cat": "観光", "lat": 33.2455, "lng": 131.584, "approx": false, "desc": "白銀ノエルさんも乗った日本唯一のホーバークラフト。西大分〜大分空港。", "tweets": ["2069931478155395319", "2069985359279378730", "2070054151602708690", "2070101550249525406", "2069957435385872468"]}, {"slug": "poppo", "name": "ぽっぽおじさんの大分唐揚げ", "area": "oita", "cat": "グルメ", "lat": 33.232, "lng": 131.615, "approx": true, "desc": "大分の唐揚げチェーン。安定の美味しさ（絵描き歌あり）。", "tweets": ["2069933134079279559", "2069932119888122321"]}, {"slug": "fukuchan", "name": "回転焼き ふくちゃん", "area": "oita", "cat": "グルメ", "lat": 33.22, "lng": 131.62, "approx": true, "desc": "大分市から少し離れた回転焼き（今川焼き）の名店。", "tweets": ["2069942292207812770"]}, {"slug": "sekiaji_kan", "name": "関あじ関さば館", "area": "saganoseki", "cat": "グルメ", "lat": 33.254, "lng": 131.887, "approx": false, "desc": "佐賀関。人生一番と評する人も。関あじ・関さばを味わえる。", "tweets": ["2069927098656104503", "2069932554929803761", "2069927498176180252"]}, {"slug": "sekizaki", "name": "関崎海星館", "area": "saganoseki", "cat": "観光", "lat": 33.264, "lng": 131.908, "approx": false, "desc": "佐賀関の先端。対岸の佐田岬（愛媛）がすぐそこ。", "tweets": ["2069996139487875284"]}, {"slug": "kurome", "name": "佐賀関のクロメ・海鮮", "area": "saganoseki", "cat": "グルメ", "lat": 33.2545, "lng": 131.885, "approx": true, "desc": "お魚はもちろん、ねばねばの海藻クロメも名物。", "tweets": ["2069946245226152301"]}, {"slug": "jigoku", "name": "別府地獄めぐり", "area": "beppu", "cat": "観光", "lat": 33.3155, "lng": 131.486, "approx": false, "desc": "7つの地獄をめぐる定番観光。海地獄・坊主地獄・鬼山地獄など。", "tweets": ["2069930044491976936", "2070014633222824337", "2069974832599691410", "2070027878050468141", "2069943979584688565", "2069928188499939534", "2069946229392544012"]}, {"slug": "jigokumushi", "name": "地獄蒸し工房 鉄輪", "area": "beppu", "cat": "グルメ", "lat": 33.32, "lng": 131.488, "approx": false, "desc": "鉄輪。温泉の蒸気で食材を蒸すご当地グルメ体験。", "tweets": ["2069931864861876249", "2070024848961876039", "2069926543103754419", "2070029595995414566"]}, {"slug": "hyotan", "name": "ひょうたん温泉", "area": "beppu", "cat": "温泉", "lat": 33.3185, "lng": 131.4865, "approx": false, "desc": "鉄輪。ミシュラン三ツ星の日帰り温泉。砂湯・ミストサウナも。", "tweets": ["2070014633222824337", "2069933547633422454", "2070029595995414566", "2069959342397534321"]}, {"slug": "mushiyu", "name": "鉄輪むし湯", "area": "beppu", "cat": "温泉", "lat": 33.3205, "lng": 131.487, "approx": false, "desc": "石菖を敷いた蒸し風呂。本当に新体験。", "tweets": ["2069996139487875284", "2069926411771740382"]}, {"slug": "cafeshu", "name": "cafe shu", "area": "beppu", "cat": "カフェ・喫茶", "lat": 33.3195, "lng": 131.4875, "approx": true, "desc": "鉄輪の足湯が楽しめる和カフェ。", "tweets": ["2070014633222824337"]}, {"slug": "takegawara", "name": "竹瓦温泉", "area": "beppu", "cat": "温泉", "lat": 33.279, "lng": 131.505, "approx": false, "desc": "明治創業の公衆浴場。昭和13年築の趣ある建物と砂湯が名物。", "tweets": ["2069996139487875284", "2070000513408741770", "2070055256076275851", "2069945074021183947"]}, {"slug": "kotoonsen", "name": "駅前高等温泉", "area": "beppu", "cat": "温泉", "lat": 33.2795, "lng": 131.503, "approx": true, "desc": "別府駅前の雰囲気ある共同温泉。", "tweets": ["2069945074021183947"]}, {"slug": "koudei", "name": "鉱泥温泉", "area": "beppu", "cat": "温泉", "lat": 33.3, "lng": 131.47, "approx": true, "desc": "泥のお風呂がユニーク。朝だけの営業に注意。", "tweets": ["2069933502175519154"]}, {"slug": "myoban", "name": "明礬 湯の里", "area": "beppu", "cat": "温泉", "lat": 33.306, "lng": 131.463, "approx": false, "desc": "明礬。湯の花で有名。湯上がりつるつる、温泉蒸し卵も。", "tweets": ["2069975838020485184"]}, {"slug": "okamotoya", "name": "岡本屋（地獄蒸しプリン）", "area": "beppu", "cat": "グルメ", "lat": 33.307, "lng": 131.464, "approx": false, "desc": "明礬。地獄蒸しプリン／プリンパフェが大人気。温泉卵も。", "tweets": ["2069996139487875284", "2069963039319982485", "2069926843290198142", "2069954027056771241", "2069928188499939534"]}, {"slug": "jigoku_museum", "name": "地獄温泉ミュージアム", "area": "beppu", "cat": "観光", "lat": 33.315, "lng": 131.485, "approx": false, "desc": "スタンプラリーで楽しく学べる温泉ミュージアム。", "tweets": ["2069963039319982485", "2070027878050468141"]}, {"slug": "kaori", "name": "大分香りの博物館", "area": "beppu", "cat": "観光", "lat": 33.296, "lng": 131.501, "approx": false, "desc": "香水瓶のミュージアム。香りに特化した珍しい展示でテンション上がる。", "tweets": ["2069931428280942685", "2069949170522460436", "2069928173631062046"]}, {"slug": "rakutenchi", "name": "別府ラクテンチ", "area": "beppu", "cat": "レトロ", "lat": 33.289, "lng": 131.498, "approx": false, "desc": "九州最古級のレトロ遊園地。日本唯一の二重式観覧車、ガチ山道ゴーカート、アヒルレース、園内温泉。", "tweets": ["2069929285826252968", "2070028260604629180", "2069952433862947252", "2069954481719325065", "2070027878050468141", "2069993597257281925", "2069967337818894811", "2069932119888122321"]}, {"slug": "tomonaga", "name": "友永パン", "area": "beppu", "cat": "グルメ", "lat": 33.286, "lng": 131.496, "approx": false, "desc": "大正創業のレトロなパン屋。バターフランスが名物。朝イチでバインダーに注文を書く方式（日曜休）。", "tweets": ["2069929323864465780", "2069956342518079813", "2069933571985535176", "2069937963249881351", "2069945074021183947"]}, {"slug": "noda", "name": "野田商店", "area": "beppu", "cat": "グルメ", "lat": 33.2785, "lng": 131.504, "approx": true, "desc": "ガード下商店街のお店。巻き寿司とコロッケが最高。", "tweets": ["2069933714940010809"]}, {"slug": "toyoken", "name": "東洋軒（とり天発祥）", "area": "beppu", "cat": "グルメ", "lat": 33.287, "lng": 131.493, "approx": false, "desc": "とり天発祥の老舗。中津唐揚げ定食も。大分名物とり天はここで。", "tweets": ["2069928007402450946", "2070070671749829023", "2069933591019331660", "2069926374639571108", "2069932119888122321", "2069954027056771241"]}, {"slug": "ribbon", "name": "レストランリボン", "area": "beppu", "cat": "グルメ", "lat": 33.282, "lng": 131.501, "approx": true, "desc": "レトロかわいい老舗定食屋。地元民の推し。石垣店も。", "tweets": ["2069952433862947252", "2069950615476916618", "2069959342397534321", "2069929236413161885", "2069962094251024523"]}, {"slug": "shinanoya", "name": "茶房 信濃屋", "area": "beppu", "cat": "カフェ・喫茶", "lat": 33.28, "lng": 131.5005, "approx": true, "desc": "別府駅近くのレトロ喫茶。レトロ好きに刺さる。", "tweets": ["2069984290906268078"]}, {"slug": "mumumu", "name": "喫茶ムムム", "area": "beppu", "cat": "カフェ・喫茶", "lat": 33.283, "lng": 131.496, "approx": true, "desc": "オムライスもパスタも美味しく落ち着く店内。クリームソーダも可愛い。", "tweets": ["2069967396748837231", "2070130628180492595"]}, {"slug": "cozy", "name": "tea room cozy corner", "area": "beppu", "cat": "カフェ・喫茶", "lat": 33.28, "lng": 131.501, "approx": true, "desc": "別府駅近く、お爺さんが趣味でやるカウンターのみの店。フルーツタルトを。", "tweets": ["2069990628478583087"]}, {"slug": "osharegoya", "name": "おしゃれ小屋", "area": "beppu", "cat": "カフェ・喫茶", "lat": 33.29, "lng": 131.49, "approx": true, "desc": "アンティークな40年以上続く本当にレトロな喫茶。", "tweets": ["2070000513408741770", "2069954027056771241"]}, {"slug": "kurukru", "name": "KURUKRU", "area": "beppu", "cat": "雑貨・土産", "lat": 33.282, "lng": 131.499, "approx": true, "desc": "別府の“変な雑貨屋さん”。ぽんぽこ絶対好き。", "tweets": ["2070057194851291548"]}, {"slug": "selectbeppu", "name": "SELECT BEPPU", "area": "beppu", "cat": "雑貨・土産", "lat": 33.281, "lng": 131.497, "approx": true, "desc": "雑貨がとても可愛い、ギャラリーもあるショップ。", "tweets": ["2069954527739187516"]}, {"slug": "genova", "name": "冷乳果工房 GENOVA", "area": "beppu", "cat": "グルメ", "lat": 33.2815, "lng": 131.4965, "approx": true, "desc": "ちょー美味しいジェラート店。", "tweets": ["2069954527739187516"]}, {"slug": "beppu_towel", "name": "別府タオル", "area": "beppu", "cat": "雑貨・土産", "lat": 33.279, "lng": 131.5, "approx": true, "desc": "レトロで可愛い別府土産の定番タオル。", "tweets": ["2069926865129836680"]}, {"slug": "tengu", "name": "やよい商店街の大天狗", "area": "beppu", "cat": "レトロ", "lat": 33.281, "lng": 131.5045, "approx": true, "desc": "やよい商店街にある大きな天狗。賑わう商店街でご飯も。", "tweets": ["2069992682408350000"]}, {"slug": "genshisha", "name": "書肆ゲンシシャ", "area": "beppu", "cat": "レトロ", "lat": 33.284, "lng": 131.4945, "approx": false, "desc": "“激ヤバ本屋”として知られる私設図書館・古書店。変わった体験を。", "tweets": ["2069928557888115113", "2069931251616952792", "2069959342397534321", "2069945074021183947"]}, {"slug": "jigoku_ramen", "name": "元祖別府地獄ラーメン", "area": "beppu", "cat": "グルメ", "lat": 33.28, "lng": 131.495, "approx": true, "desc": "別府の地獄ラーメン。", "tweets": ["2069930291536482512"]}, {"slug": "reimen", "name": "別府冷麺", "area": "beppu", "cat": "グルメ", "lat": 33.2825, "lng": 131.4995, "approx": true, "desc": "別府名物の冷麺。", "tweets": ["2069954027056771241"]}, {"slug": "yamada", "name": "山田別荘", "area": "beppu", "cat": "温泉", "lat": 33.285, "lng": 131.492, "approx": true, "desc": "趣のある別府の旅館。", "tweets": ["2069987042772259092"]}, {"slug": "sakurayu", "name": "桜湯（家族風呂）", "area": "beppu", "cat": "温泉", "lat": 33.29, "lng": 131.495, "approx": true, "desc": "ヒノキ・御影石など湯船多彩の貸切家族風呂。手ぶらでOK。", "tweets": ["2069980156710773020"]}, {"slug": "yamanoyu", "name": "湯の里 山の湯", "area": "beppu", "cat": "温泉", "lat": 33.295, "lng": 131.488, "approx": true, "desc": "別府・野田の地元の湯。傘をかぶって入る趣向。", "tweets": ["2070117658704613743"]}, {"slug": "yasei_rotenburo", "name": "野生の露天風呂（杉乃井近く）", "area": "beppu", "cat": "温泉", "lat": 33.278, "lng": 131.483, "approx": true, "desc": "杉乃井ホテル比較的近くの山中にある野湯。", "tweets": ["2069934731345670182"]}, {"slug": "kanmichaya", "name": "甘味茶屋", "area": "beppu", "cat": "グルメ", "lat": 33.29, "lng": 131.487, "approx": false, "desc": "別府・実相寺の古民家風の郷土料理＆和菓子の店（湯布院にも）。だんご汁ややせうまなど大体の名物が。", "tweets": ["2069946245226152301", "2069934044058681603", "2070046681950036093", "2069959342397534321", "2069960977295229067"]}, {"slug": "kinrinko", "name": "金鱗湖", "area": "yufuin", "cat": "自然", "lat": 33.2625, "lng": 131.364, "approx": false, "desc": "湯布院のシンボル。湖までの道に食べ歩きの店、ガラス工房や昭和レトロ館も。", "tweets": ["2069930044491976936"]}, {"slug": "showakan", "name": "湯布院昭和館", "area": "yufuin", "cat": "レトロ", "lat": 33.266, "lng": 131.358, "approx": false, "desc": "昭和レトロが詰まった室内施設。昔のゲーセンやパチンコも体験できる。", "tweets": ["2069927825604477184", "2069929086416507362"]}, {"slug": "floral", "name": "湯布院フローラルビレッジ／湯の坪街道", "area": "yufuin", "cat": "観光", "lat": 33.268, "lng": 131.359, "approx": false, "desc": "湯の坪街道の人気スポット。金賞コロッケをぜひ。", "tweets": ["2069926937192259695"]}, {"slug": "yufuin_onsen", "name": "湯布院温泉", "area": "yufuin", "cat": "温泉", "lat": 33.264, "lng": 131.355, "approx": true, "desc": "言わずと知れた湯布院の温泉郷。", "tweets": ["2069977543822987567", "2069926148067439087"]}, {"slug": "tsukahara", "name": "塚原温泉 火口乃泉", "area": "taketa", "cat": "温泉", "lat": 33.296, "lng": 131.415, "approx": false, "desc": "胃酸レベルの強酸性で知られる変わり種温泉（由布市）。", "tweets": ["2070029595995414566"]}, {"slug": "ramune", "name": "ラムネ温泉館", "area": "taketa", "cat": "温泉", "lat": 33.084, "lng": 131.338, "approx": false, "desc": "長湯温泉。炭酸泉でラムネのような泡。", "tweets": ["2070070671749829023"]}, {"slug": "yumeohashi", "name": "九重夢大吊橋", "area": "kokonoe", "cat": "自然", "lat": 33.1855, "lng": 131.251, "approx": false, "desc": "日本最大級の歩行者専用吊橋。九酔渓・滝の眺めが雄大。", "tweets": ["2070028260604629180", "2070004838998639021", "2070155419100848282"]}, {"slug": "katsurachaya", "name": "桂茶屋", "area": "kokonoe", "cat": "グルメ", "lat": 33.187, "lng": 131.248, "approx": true, "desc": "全員タヌキの化粧で語尾に“ポン”の店員さんが接客する道の駅風の茶屋。", "tweets": ["2070028260604629180"]}, {"slug": "kyusuikei", "name": "九酔渓温泉", "area": "kokonoe", "cat": "温泉", "lat": 33.19, "lng": 131.24, "approx": true, "desc": "九重夢大吊橋にほど近い渓谷の温泉。", "tweets": ["2070028260604629180"]}, {"slug": "kanon", "name": "ふるさときっちん かのん", "area": "kokonoe", "cat": "グルメ", "lat": 33.2, "lng": 131.23, "approx": true, "desc": "九重連山の絶景とともに絶品料理が楽しめる店。", "tweets": ["2070080539663696085"]}, {"slug": "sanzato", "name": "炭酸温泉 山里の湯", "area": "kokonoe", "cat": "温泉", "lat": 33.195, "lng": 131.235, "approx": true, "desc": "九重の炭酸泉。", "tweets": ["2070004838998639021"]}, {"slug": "kannojigoku", "name": "寒の地獄旅館", "area": "kokonoe", "cat": "温泉", "lat": 33.11, "lng": 131.248, "approx": true, "desc": "名物の冷泉サウナが楽しめる旅館。", "tweets": ["2069954780072727002"]}, {"slug": "kuju", "name": "くじゅう連山", "area": "kokonoe", "cat": "自然", "lat": 33.086, "lng": 131.249, "approx": false, "desc": "雄大な九重連山。眺めに時間が止まる。", "tweets": ["2070056893092139422", "2070004838998639021"]}, {"slug": "showanomachi", "name": "昭和の町", "area": "takada", "cat": "レトロ", "lat": 33.556, "lng": 131.447, "approx": false, "desc": "町全体が昭和。レトロ好きには持ってこいの観光地。給食体験も。", "tweets": ["2069957389156282841", "2069934017429029181", "2069932857062236381", "2069931830128849282", "2070120834421702821", "2069943979584688565", "2069946229392544012"]}, {"slug": "romankura", "name": "昭和ロマン蔵", "area": "takada", "cat": "レトロ", "lat": 33.557, "lng": 131.449, "approx": false, "desc": "昭和の町の中核施設。", "tweets": ["2070100155345580468"]}, {"slug": "montblanc", "name": "モンブラン（たぬきケーキ）", "area": "takada", "cat": "雑貨・土産", "lat": 33.5555, "lng": 131.446, "approx": true, "desc": "“ぽんぽこ”という名のたぬきケーキを売る和洋菓子屋。", "tweets": ["2069957389156282841"]}, {"slug": "fukinshitsu", "name": "不均質な自然と人の美術館", "area": "takada", "cat": "観光", "lat": 33.69, "lng": 131.55, "approx": false, "desc": "長崎鼻リゾート内。自然と人がインタラクティブに触れ合うデジタルアート美術館。", "tweets": ["2070070671749829023"]}, {"slug": "nakatsu_karaage", "name": "中津からあげ", "area": "nakatsu", "cat": "グルメ", "lat": 33.598, "lng": 131.188, "approx": false, "desc": "からあげの聖地・中津。専門店が軒を連ねる。", "tweets": ["2070155419100848282", "2070144226319638930", "2069946229392544012", "2069927238175457527"]}, {"slug": "kitarou", "name": "日本料理 鬼太郎（鱧カツ丼）", "area": "nakatsu", "cat": "グルメ", "lat": 33.5985, "lng": 131.19, "approx": true, "desc": "中津駅近く。魚の概念が飛ぶという鱧カツ丼。", "tweets": ["2069985196267700283"]}, {"slug": "yabakei", "name": "耶馬溪の温泉", "area": "nakatsu", "cat": "温泉", "lat": 33.49, "lng": 131.15, "approx": false, "desc": "景勝地・耶馬溪の温泉。", "tweets": ["2070155419100848282"]}, {"slug": "usajingu", "name": "宇佐神宮", "area": "usa", "cat": "観光", "lat": 33.526, "lng": 131.374, "approx": false, "desc": "全国八幡宮の総本宮。", "tweets": ["2070070671749829023", "2069946229392544012"]}, {"slug": "michishirube", "name": "道しるべ（ミルクセーキ）", "area": "usa", "cat": "カフェ・喫茶", "lat": 33.523, "lng": 131.358, "approx": false, "desc": "宇佐・和気。昭和レトロな喫茶。“ミルクセーキ”は食べ物（かき氷系）。", "tweets": ["2069999252223492136"]}, {"slug": "safari", "name": "アフリカンサファリ", "area": "usa", "cat": "動物", "lat": 33.448, "lng": 131.435, "approx": false, "desc": "車で入れるサファリパーク。雨でも楽しめる。", "tweets": ["2069976669641900182", "2069952433862947252"]}, {"slug": "usa_karaage", "name": "宇佐唐揚げ", "area": "usa", "cat": "グルメ", "lat": 33.527, "lng": 131.35, "approx": true, "desc": "宇佐も唐揚げの名所。", "tweets": ["2070144226319638930"]}, {"slug": "shingeki", "name": "進撃の巨人ミュージアム／日田駅", "area": "hita", "cat": "観光", "lat": 33.3215, "lng": 130.941, "approx": false, "desc": "作者の出身地。日田駅に顔ハメパネルやリヴァイ像、ミュージアムも。", "tweets": ["2069930117414215779", "2069927238175457527", "2069946229392544012", "2069932119888122321"]}, {"slug": "oyamadam", "name": "日田 大山ダム（エレン達の銅像）", "area": "hita", "cat": "観光", "lat": 33.355, "lng": 130.99, "approx": false, "desc": "進撃の巨人のエレン達の銅像があるダム。", "tweets": ["2069932119888122321"]}, {"slug": "mameda", "name": "豆田町", "area": "hita", "cat": "レトロ", "lat": 33.326, "lng": 130.937, "approx": false, "desc": "レトロな街並みが残る歴史的町並み。", "tweets": ["2070015958828417492"]}, {"slug": "senya", "name": "千屋（日田まぶし）", "area": "hita", "cat": "グルメ", "lat": 33.324, "lng": 130.939, "approx": true, "desc": "日田まぶしのお店。", "tweets": ["2070015958828417492"]}, {"slug": "soufuren", "name": "想夫恋（日田焼きそば本店）", "area": "hita", "cat": "グルメ", "lat": 33.32, "lng": 130.943, "approx": false, "desc": "熱々の鉄板で食べる日田焼きそばの名店。濃いソースにカリッモチッの麺。", "tweets": ["2070004838998639021", "2070018433199353929", "2069982668155224113", "2069975433731571881"]}, {"slug": "oyama_sauna", "name": "日田 大山のサウナ", "area": "hita", "cat": "温泉", "lat": 33.35, "lng": 130.985, "approx": true, "desc": "日田・大山にあるサウナ。", "tweets": ["2069982668155224113"]}, {"slug": "ontayaki", "name": "小鹿田焼", "area": "hita", "cat": "雑貨・土産", "lat": 33.37, "lng": 130.9, "approx": false, "desc": "重要無形文化財。素朴で美しい器。", "tweets": ["2070087578737660089"]}, {"slug": "taiokinzan", "name": "鯛生金山（砂金採り）", "area": "hita", "cat": "観光", "lat": 33.2, "lng": 130.88, "approx": false, "desc": "中津江村。砂金採り体験ができる。", "tweets": ["2069977523266723886"]}, {"slug": "momiji", "name": "日田の郷土料理「もみじ」", "area": "hita", "cat": "グルメ", "lat": 33.321, "lng": 130.942, "approx": true, "desc": "日田周辺の郷土料理。クレイジーに美味しいと評判。", "tweets": ["2069926599580078211"]}, {"slug": "sekibutsu", "name": "臼杵石仏", "area": "usuki", "cat": "観光", "lat": 33.117, "lng": 131.78, "approx": false, "desc": "国宝の石仏群。ゆるキャラ“ほっとさん”も。", "tweets": ["2070101550249525406", "2069931510988407132", "2069932846119350431"]}, {"slug": "usuki_senbei", "name": "臼杵煎餅", "area": "usuki", "cat": "雑貨・土産", "lat": 33.126, "lng": 131.805, "approx": true, "desc": "生姜の風味が効いた臼杵の銘菓。", "tweets": ["2069931510988407132"]}, {"slug": "uminoichiba", "name": "さいき海の市場〇", "area": "saiki", "cat": "グルメ", "lat": 32.962, "lng": 131.905, "approx": false, "desc": "佐伯・葛港の海産物直売所。干物マーケットや軽食コーナーも。", "tweets": ["2069937306694566245"]}, {"slug": "harajiri", "name": "原尻の滝", "area": "ono", "cat": "自然", "lat": 32.977, "lng": 131.401, "approx": false, "desc": "“東洋のナイアガラ”。吊り橋とレトロな風景。", "tweets": ["2070148506489413663", "2069929397076045850"]}, {"slug": "ryubu", "name": "そうめん流し 流舞", "area": "ono", "cat": "グルメ", "lat": 32.976, "lng": 131.402, "approx": false, "desc": "原尻の滝そば。皇室献上の鮎の塩焼き、屋内型流しそうめんが一年中。", "tweets": ["2069926901209309479"]}, {"slug": "inazumi", "name": "稲積水中鍾乳洞", "area": "ono", "cat": "観光", "lat": 32.93, "lng": 131.49, "approx": false, "desc": "世界唯一の鍾乳洞サウナ＆鍾乳洞水風呂が体験できる。", "tweets": ["2069930042994704659", "2069959342397534321", "2069935196712194053"]}, {"slug": "kiyokawa", "name": "ロッジきよかわ（サウナ）", "area": "ono", "cat": "温泉", "lat": 32.96, "lng": 131.55, "approx": true, "desc": "サウナの街・豊後大野のおすすめサウナ。", "tweets": ["2069937306694566245"]}, {"slug": "harmony", "name": "ハーモニーランド", "area": "hiji", "cat": "観光", "lat": 33.364, "lng": 131.539, "approx": false, "desc": "サンリオキャラクターパーク。ピューロランドの姉妹施設。", "tweets": ["2070098861255975091", "2069927590958432523", "2069931415387713753", "2069959342397534321", "2069926370969546983"]}, {"slug": "ponpoko_cafe", "name": "Dining&Cafe ぽんぽこ", "area": "hiji", "cat": "グルメ", "lat": 33.37, "lng": 131.53, "approx": true, "desc": "日出町。“ぽんぽこ”という名のカフェ。大盛りローストビーフ丼、外にも中にもタヌキ。要予約。", "tweets": ["2069926892808139173", "2069927318815170931", "2069945416603635776", "2069957499093135415"]}, {"slug": "suzuran", "name": "スズラン食品館（有精卵）", "area": "hiji", "cat": "グルメ", "lat": 33.365, "lng": 131.538, "approx": true, "desc": "ハーモニーランドほぼ隣。有精卵が美味しい。", "tweets": ["2069931415387713753"]}, {"slug": "kaizoku", "name": "玖珠 海賊かりんとう", "area": "kusu", "cat": "雑貨・土産", "lat": 33.284, "lng": 131.149, "approx": true, "desc": "玖珠町のおすすめ土産、海賊かりんとう。", "tweets": ["2069991746516512866"]}, {"slug": "airport_ashiyu", "name": "大分空港 足湯", "area": "kunisaki", "cat": "温泉", "lat": 33.479, "lng": 131.737, "approx": false, "desc": "空港利用なら立ち寄れる足湯。", "tweets": ["2069930292924842028", "2069930117414215779"]}, {"slug": "airport_sushi", "name": "大分空港内の寿司屋", "area": "kunisaki", "cat": "グルメ", "lat": 33.4795, "lng": 131.7375, "approx": true, "desc": "県民も普段なかなか行かないが味は間違いない空港内の寿司。", "tweets": ["2070078487403323541"]}, {"slug": "yamanami", "name": "やまなみハイウェイ", "area": "drive", "cat": "自然", "lat": 33.1, "lng": 131.2, "approx": false, "desc": "阿蘇〜九重をつなぐ最高のドライブルート。途中に温泉も。", "tweets": ["2070189316438147303"]}, {"slug": "yufudake", "name": "由布岳", "area": "drive", "cat": "自然", "lat": 33.282, "lng": 131.39, "approx": false, "desc": "雄大な姿の名峰。", "tweets": ["2070004838998639021"]}, {"slug": "toriten", "name": "とり天", "area": "meibutsu", "cat": "グルメ", "lat": 33.23, "lng": 131.623, "approx": true, "desc": "大分を代表する鶏の天ぷら。発祥は別府・東洋軒。", "tweets": ["2069933322940342301", "2069928188499939534", "2069927238175457527", "2070168340543508935", "2069932119888122321"]}, {"slug": "dangojiru", "name": "だんご汁・やせうま", "area": "meibutsu", "cat": "グルメ", "lat": 33.23, "lng": 131.625, "approx": true, "desc": "小麦のもちもち郷土料理。柚子こしょうをたっぷりと。", "tweets": ["2069926694287507886", "2069934017429029181", "2069932119888122321"]}, {"slug": "ryukyu", "name": "りゅうきゅう", "area": "meibutsu", "cat": "グルメ", "lat": 33.231, "lng": 131.626, "approx": true, "desc": "刺身を甘辛ダレに漬けた郷土料理。丼でも。", "tweets": ["2069992682408350000"]}, {"slug": "kabosu", "name": "かぼす", "area": "meibutsu", "cat": "グルメ", "lat": 33.232, "lng": 131.623, "approx": true, "desc": "大分といえばのかぼす。料理にも飲み物にも。", "tweets": ["2069973612447301714", "2070011684107002171"]}, {"slug": "yuzukosho", "name": "柚子胡椒・かぼすこしょう", "area": "meibutsu", "cat": "雑貨・土産", "lat": 33.2325, "lng": 131.6245, "approx": true, "desc": "鍋や唐揚げに合う薬味。青唐辛子の激辛タイプも。", "tweets": ["2069973445530861670", "2070142466242863522"]}, {"slug": "toriten_senbei", "name": "とり天せんべい", "area": "meibutsu", "cat": "雑貨・土産", "lat": 33.2315, "lng": 131.627, "approx": true, "desc": "謎の（？）とり天せんべい。", "tweets": ["2069934017429029181"]}, {"slug": "yoshino", "name": "吉野鶏めし", "area": "meibutsu", "cat": "グルメ", "lat": 33.233, "lng": 131.626, "approx": true, "desc": "ローカルな鶏めし。お土産にも（スーパーや空港でも）。", "tweets": ["2069933502175519154"]}, {"slug": "zabieru", "name": "ざびえる", "area": "meibutsu", "cat": "雑貨・土産", "lat": 33.231, "lng": 131.621, "approx": true, "desc": "大分銘菓ざびえる。", "tweets": ["2069940025756958738"]}, {"slug": "okina_karaage", "name": "おきなのからあげ", "area": "meibutsu", "cat": "グルメ", "lat": 33.2305, "lng": 131.628, "approx": true, "desc": "おすすめの唐揚げ店（位置はおおよそ）。", "tweets": ["2070052564352327978"]}, {"slug": "jigoku_curry", "name": "激辛 別府地獄カレースナック", "area": "meibutsu", "cat": "雑貨・土産", "lat": 33.23, "lng": 131.629, "approx": true, "desc": "空港でも見かける激辛スナック。がち恋さん向け（？）。", "tweets": ["2069930117414215779", "2069932119888122321"]}], "replies": {"2069969938966872343": {"handle": "nasknkgr", "text": "中華料理⇨大分発祥の町中華メニューニラ豚がおすすめです！大分市高城にある王府が有名です\nhttps://\ns.tabelog.com/oita/A4401/A44\n0101/44000224/\n…\nカフェ⇨街中にあるタウトナコーヒーがおすすめです！\nhttps://\ntautona-coffee.com\n大分楽しんでってください"}, "2069939152247050647": {"handle": "hetakesi", "text": "一骨家っていうゴリゴリ濃厚大分ラーメンおすすめ！(トロ肉ラーメンが良い)"}, "2069949170522460436": {"handle": "st_k2512", "text": "香りの博物館は他では見ない香水に特化した展示がとても興味深かったですね！"}, "2070144226319638930": {"handle": "yuu_aXis1939", "text": "からあげ食べてー！\n宇佐か中津唐揚げがおすすめー！"}, "2069942292207812770": {"handle": "onenoyeno", "text": "大分駅前の煎豆屋ってカフェおすすめです！！\nお店の雰囲気もレトロでいいし、カフェオレが最高すぎるので！！\n\nあとちょっと大分市から離れるけど回転焼きふくちゃんもすごい！"}, "2069937963249881351": {"handle": "tamada145", "text": "もし行くならできれば朝イチで行ってくれよな！入り口で小さいバインダー受け取って、並びながら紙に注文を書くんだ！出来たてを食べたいパンにはチェックしとくんだぞ！"}, "2070055256076275851": {"handle": "___coda", "text": "大分駅前のホテル「ブラッサム大分」地上80mの露天風呂の眺めが最高によかったです。女性は湯浴み着が用意されていて安心です。\n別府「竹瓦温泉」こちらは明治時代から営業している公衆浴場で、建物は昭和13年に建てられた趣溢れる外観とタイル貼りの浴室が素敵でした。炭酸泉なので湯上がりホカホカ！"}, "2069957389156282841": {"handle": "10_taro11", "text": "豊後高田市に\"昭和の町\"っていう観光地があります！！！   しかも\"モンブラン\"という和洋菓子屋さんにぽんぽこっていう名前のたぬきケーキが売ってます   \nレトロ好きぽんぽこさんには持ってこいの場所なので、いつか来て欲しいなと思ってました"}, "2070027878050468141": {"handle": "take_a_easy", "text": "昭和&シュールさで行ったら別府ラクテンチかな？別府の商店街もそんな雰囲気があるなぁ。鉄輪温泉は食べ歩きと地獄めぐりができるんだけど、飲泉可能な温泉があってそこのお湯でティーパック入れて飲んでみて欲しい。何も入れない時より、しょっぱさが際立ってまずいから温泉ミュージアムもあるよ"}, "2069954527739187516": {"handle": "ofuro_wani3", "text": "別府\n SELECT BEPPU（雑貨がとてもかわいい！ギャラリーもある）\n 冷乳果工房GENOVA（ジェノバ）（ジェラートちょーおいしい！）\n\n会場近く\n Oita Made Shop 赤レンガ本店\n（いいお土産がありそう）"}, "2070120834421702821": {"handle": "silver_brack", "text": "若草公園近くにある「あんとれ」って喫茶店がレトロな雰囲気と美味しいごはんあります\nとり天と釜飯御膳が好きです(少食でも頑張れば食べれる量)\n\n豊後高田の昭和の町とかめちゃめちゃレトロで有名ですね町全体が昭和だし給食が食べれるところもあります\n(大分市よりも空港からの方が近い)"}, "2070130628180492595": {"handle": "barney_mrym", "text": "クリームソーダもかわいいですよね！"}, "2070000513408741770": {"handle": "minatokun666", "text": "ぽんぽこちゃん！地元民です！\n雨なのでできるだけ駅近場で温泉に別府来るのであれば竹瓦温泉おすすめです\nレトロで独特な雰囲気で砂湯もあるので好きそうです\nその付近だと少し車移動にはなりますがおしゃれ小屋おすすめです \nアンティークで40年以上続いている本当にレトロなお店です！"}, "2069930292924842028": {"handle": "suna724106", "text": "大分空港使われるなら足湯如何でしょうか。"}, "2069959342397534321": {"handle": "sarunoyu_oita", "text": "■鉄輪エリア（特にひょうたん温泉！平日おすすめです）\n■書肆ゲンシシャ（激ヤバ本屋）\n■ハーモニーランド（ピューロの姉妹施設）\n■稲積水中鍾乳洞のアウトドアサウナ\n■甘味茶屋（郷土料理）\n■レストランリボン（レトロかわいい定食屋）\n\n別府多めですが"}, "2069984290906268078": {"handle": "2oo3_mi", "text": "別府駅の近くの茶房 信濃屋ってとこオススメ！レトロ好きのぽんぽこちゃんに刺さると思う"}, "2069929236413161885": {"handle": "GxC9n", "text": "リボンってレストランもちょーおすすめ☀️☀️"}, "2069927590958432523": {"handle": "l3eeno", "text": "ピューロランド行ったならハーモニーランドも行きましょ！"}, "2069954997144711537": {"handle": "painponpoko", "text": "ぶんぶん童子"}, "2069928007402450946": {"handle": "uriuri_07_zzZ", "text": "とり天美味しいです！東洋軒が好き！\n水族館も結構面白いです！"}, "2070015958828417492": {"handle": "rinoa_rcgm", "text": "日田まで足が伸ばせるなら\n千屋という日田まぶしのお店にぜひ。\nそのまま日田豆田町のレトロな街並みを歩くのも素敵かなと"}, "2070011684107002171": {"handle": "mizu_dokei_pk", "text": "カボスを飲む"}, "2069950615476916618": {"handle": "stealingfat2", "text": "別府のレストランリボン美味しいです！！"}, "2069935196712194053": {"handle": "homey_361", "text": "西大分の西方の湯露天風呂絶景でサウナも気持ちいいよ〜鍾乳洞サウナも行ってほしいけどは梅雨の時期は水位が上がって危ないかも"}, "2069952433862947252": {"handle": "suzumisuzume", "text": "市内から少し離れるけど\n-九州最古の遊園地 ラクテンチ\n-東洋軒もいいけど地元民ならレストラン リボン\n-サファリパークや水族館うみたまごなら雨でも楽しめるかも"}, "2069957435385872468": {"handle": "suzumisuzume", "text": "あと日本唯一のホバークラフトにも乗ってみて欲しい"}, "2069982668155224113": {"handle": "seto_rerererei", "text": "ちょっと遠いけど、日田の大山にあるサウナに行ってみて欲しいです！！！\n後は、日田焼きそば想夫恋の総本店にも是非！\n大分に来てくれてありがとう！"}, "2070027808513134874": {"handle": "fifafu8", "text": "「珈琲の店　ばんぢろ」というレトロ喫茶店をおすすめします！\n大分駅近くにあり、会場から徒歩圏内です。あたたかみのある店内に猫が自由に徘徊しています。冷珈琲というオリジナルドリンクが珍しい一品です。"}, "2069954780072727002": {"handle": "hachihamaa", "text": "ぜひ寒の地獄旅館のサウナに"}, "2070168340543508935": {"handle": "3325ast", "text": "海鮮が本当に美味しいです。あと、とり天とだんご汁"}, "2069977523266723886": {"handle": "letty_siraiwa", "text": "砂金採り体験ができる日田市中津江村の鯛生金山"}, "2069985761395626189": {"handle": "pepedono_", "text": "ピーナッツくんには、中華料理屋の王府(ワンフー)がおすすめ！"}, "2070142466242863522": {"handle": "yochiwalk17", "text": "大分の青唐辛子を使った瓶の柚子胡椒があまりに辛く、あまりに美味しくてオススメです！！焼き鳥トンカツ鍋物唐揚げ何に付けても美味しい"}, "2069927098656104503": {"handle": "MAJIKAYO_haa", "text": "大分市の関あじ関さば館\n人生で一番おいしかったよー！"}, "2070029595995414566": {"handle": "yurameguri", "text": "変わり種の温泉なら、胃酸レベルの酸性濃度を誇る塚原温泉もおすすめです♨️\n普通にお風呂をとにかく楽しみたいなら、鉄輪エリアのひょうたん温泉です♨️\n温泉の蒸気を使って作る地獄蒸しも美味しいですよ🎶"}, "2069928173631062046": {"handle": "GxC9n", "text": "ランズ珈琲のパフェ大分行くたびに食べてる！！☺︎\n場所なら香りの博物館てとこ楽しかった！！"}, "2070155419100848282": {"handle": "tomo_kitaq", "text": "中津のから揚げ！耶馬溪の温泉！九重の吊り橋！"}, "2069930291536482512": {"handle": "re105412c", "text": "元祖別府地獄ラーメン"}, "2069926901209309479": {"handle": "jagajagaumai", "text": "豊後大野市だけどそうめん流し流舞ってお店の皇室献上鮎の塩焼き美味しいらしいよ〜！行けるといいな"}, "2069945471704187368": {"handle": "sasayakijiro", "text": "王府という中華料理屋さんのニラ豚が美味しいのでオススメです。"}, "2069931478155395319": {"handle": "GamesNankouSnow", "text": "白銀ノエルさんの大分第一ホーバードライブのホーバークラフトかな？"}, "2069996139487875284": {"handle": "Wt_taiyaki", "text": "・竹瓦温泉\n土に埋められるよ！\n・鉄輪むし湯\n蒸されるよ！\n・関崎海星館\n愛媛県の佐田岬がすぐそこ！\n・岡本屋\n地獄蒸しプリンパフェ美味しいよ！"}, "2069985359279378730": {"handle": "nekkorokke", "text": "ホバークラフトにぜひ乗ってみてほしい〜"}, "2069931428280942685": {"handle": "houmatu_mugen8", "text": "別府にある「大分香りの博物館」！\n香水瓶のミュージアムって感じで\n珍しいしテンション上がる"}, "2069957499093135415": {"handle": "10_taro11", "text": "あと日出町にあるDining＆Cafeぽんぽこ！\n大量にお肉が乗ったローストビーフ丼が、こんなに乗っててこの値段？！っていう感じでとても美味しいのでオススメです🫶🏻🥹"}, "2069933134079279559": {"handle": "liil__tptp", "text": "ぽっぽおじさんの唐揚げ\n福岡や熊本にもあるけど大分いた頃は晩御飯に食べてた大分の唐揚げ有名だけどここは安定に美味しい\n\n\nhttps://\noita-karaage.com"}, "2070018433199353929": {"handle": "mejirokokonoe", "text": "想夫恋おすすめです!!\n熱々の鉄板で、日田やきそばが食べられます!!"}, "2069993359805169968": {"handle": "SB9CjO7CS8X2Aqn", "text": "これはうみたまごって水族館ですね！\nペリカンやアシカ、定番どころではイルカのショーなどが見られて楽しいです！"}, "2069930117414215779": {"handle": "35_ppp", "text": "①わたしの中で今まで食べた辛い系のお菓子でいちばん辛い！！辛くて一気に一袋食べれない、、お腹おかしくなる。がち恋さんにどうでしょう◟( ᵒ̴̶̷̥́ ·̫ ᵒ̴̶̷̣̥̀ )空港で見かけた！！\n②日田市は進撃の巨人の先生の出身だから日田駅は顔ハメパネルとかリヴァイの像があるよ！\n\n台風気をつけてね！"}, "2069985196267700283": {"handle": "AlanMic36290264", "text": "中津駅を降りて「鬼太郎」という日本料理屋さんに行ってください！そこで「鱧カツ丼」を食べてください！ハモというか魚の概念飛びます！他の料理も美味しいです！"}, "2069945074021183947": {"handle": "onenoyeno", "text": "別府なら竹瓦温泉とか駅前高等温泉も雰囲気あります！\n友永パン屋もレトロで手頃で美味しい！\n変わった体験するなら書肆ゲンシシャっていう私設図書館も！"}, "2070054151602708690": {"handle": "shigechi519", "text": "世界で2カ所しか乗れないホーバークラフトに乗れる"}, "2069930044491976936": {"handle": "Shengze12", "text": "別府地獄巡りもオススメですが、\nぽんぽこさんに特にオススメしたいのは金鱗湖です！\n\n金鱗湖に行くまでにお店がたくさん並んでいて、食べ歩きが超楽しいです\nそれにガラス工房や昭和レトロ館なんかもあったりするのでぜひ行ってほしいです"}, "2070189316438147303": {"handle": "johnson_whisper", "text": "熊本の阿蘇に跨りますが…やまなみハイウェイは最高のドライブスポットなので是非！途中温泉もあります！"}, "2069944035658326374": {"handle": "matsumotogensui", "text": "全然求めてない情報かもだけどカードラボ大分店が26日オープンらしいです"}, "2069975838020485184": {"handle": "nasknkgr", "text": "おすすめの温泉も！！\n別府市にある明礬湯の里さんは、湯の花で有名な温泉です入った後お肌つるっつる、ぽかぽか気分が続きますお風呂上がりに温泉蒸し卵もおすすめ\nお土産として湯の花を買えるので、おうちで温泉気分をお手軽に味わえます\n\nhttps://\nyuno-hana.jp"}, "2070037224356483548": {"handle": "ya_ko_0510", "text": "鳴門うどんに行ってほしい〜！どこにでもあって、柔らかいうどんでとても美味しいです！\nなんとトリプルまで無料！w"}, "2069931864861876249": {"handle": "tabisuru_maruke", "text": "地獄蒸し工房で蒸し料理体験！"}, "2069931251616952792": {"handle": "y0daka19", "text": "書肆ゲンシシャ…"}, "2069927238175457527": {"handle": "MVp1eEDb1bweZ8k", "text": "温泉ととり天！\nかぼすと唐揚げもイメージある\n大分市からは遠いけど、日田市に進撃の巨人の銅像とかミュージアムがあって楽しいよー"}, "2069975433731571881": {"handle": "GMJDHP27UseWA5g", "text": "日田市の焼きそばをぜひ味わって欲しいです。地元なのでオススメの店は想夫恋本店が特に美味いです。濃いソースにカリッとモチッとした麺が日田市の名物です！"}, "2070144981927649582": {"handle": "Y4Bx1AjhOlfd9fx", "text": "追加おすすめです！！\n・カモシカ書店\n→飲み物も飲める書店です。\n基本古いものが置いており雰囲気良きです。\n\n・10 COFFEE BREWERS \n→雰囲気の良いカフェです！是非外を覗いてみてください。\n\n・なるとうどん\n→大分のうどんといえばここ。\n\n・金魚屋コーヒー\n→またまた雰囲気良いカフェです！"}, "2070104598212481165": {"handle": "uFd1bwNjWYkw4Ye", "text": "トキワ百貨店のミュージックサイレン聴いてほしい。今稼働してるの大分しかないです。10時、12時、19時で毎日なってます。"}, "2069954481719325065": {"handle": "go_un", "text": "別府のラクテンチという遊園地!!昔ながらのレトロな感じ。アヒルレースでギャンブルできます!!"}, "2069932857062236381": {"handle": "gomao17090917", "text": "遠いけど豊後高田市にある「昭和の町」が良いよ！\nレトロ好きなら絶対気にいると思う！"}, "2070148506489413663": {"handle": "BuraritabiQ", "text": "晴れていれば原尻の滝とか良いですよ！あと、高崎山っていうたくさんの猿に会えるところが面白いです！雨だったら、うみたまごっていう水族館が楽しめるかもです！\n↓原尻の滝"}, "2069954704063463729": {"handle": "ghc180", "text": "丸玉屋のクッキーボトルが可愛いし美味しいのでおすすめ！"}, "2069927825604477184": {"handle": "tehteh_cho", "text": "湯布院昭和館めちゃくちゃおすすめだよー！！\n昭和レトロがいっぱい詰まってる室内の施設で、ぽんぽこちゃん大好きだと思う…！\n想像以上に室内広くて、昔のゲーセンとかパチンコとかも体験できるよ！"}, "2069933714940010809": {"handle": "liil__tptp", "text": "別府になっちゃうけどここもおすすめ！野田商店！\n巻き寿司とコロッケが最高です\nガード下の商店街に入ってるのでここ以外も雰囲気自体がレトロで最高だと思う〜〜\n\n\nhttps://\ninstagram.com/nodashouten?ig\nsh=MTNyeTZqeGk5eHcxbw==\n…"}, "2070098861255975091": {"handle": "shigorohTM", "text": "ハーモニーランド"}, "2069943979584688565": {"handle": "MAON_bell", "text": "中華ならにら豚が大分名物！\n\nレトロなら昭和の町！\n\n定番は地獄めぐり！個人的おすすめは鬼山地獄！\n\n市内なら夜カフェ！おすすめはここ！"}, "2069930042994704659": {"handle": "ffd400_113", "text": "ぽんぽこさんなら豊後大野にある稲積鍾乳洞でピーナッツくんはそこにある世界で唯一の鍾乳洞サウナで鍾乳洞水風呂に入れま～すぜひレポお願いします(大分市内からは車でも距離あるけど…)"}, "2069956342518079813": {"handle": "COFFEEnomitai49", "text": "ぽんぽこちゃん友永パンはどう！？\n前に訪問した以来ずっと行けてないから私も行きたいなー"}, "2069940405924401222": {"handle": "peace20180306", "text": "純喫茶 草子洗 おすすめです！会場近くの商店街にあります\nご飯すごく美味しいし、レトロな店内が雰囲気良くて可愛いので、ぜひぽんぽこさんに行って欲しい〜！（月、金はお休みなので注意）"}, "2069993597257281925": {"handle": "ramchan_manesan", "text": "ラクテンチ"}, "2069981876723527700": {"handle": "itose_takuG", "text": "一部店名変わったけど、「てったこ」っていう甘辛醤油たれのたこ焼きがあるので食べて！"}, "2070028260604629180": {"handle": "yurameguri", "text": "別府:ラクテンチ\n日本で唯一、二重式観覧車に乗れます！\n平成初期で時間が止まったかのような雰囲気です。\n遊園地内の温泉に無料で入れます\n\n九重:桂茶屋\n全員タヌキの化粧をした店員さんが語尾に「ポン」をつけ接客してくれます道の駅みたいな感じです。九重夢大吊橋や九酔渓温泉も近いです！"}, "2069992682408350000": {"handle": "Chinattieee", "text": "魚の切り身をタレに漬け込んだりゅうきゅが最高に美味しい\n別府市のやよい商店街の中にある大きな天狗がいるのでぜひ見てほしい\n商店街賑わっててご飯も美味しいです"}, "2070056893092139422": {"handle": "zsqWmotkgX55413", "text": "くじゅう連山とかどうでしょうか。"}, "2069929397076045850": {"handle": "rin_taso122", "text": "原尻の滝！レトロな風景、吊り橋、東洋のナイアガラを楽しめまーす◝⁠(⁠⁰⁠▿⁠⁰⁠)⁠◜⁠"}, "2069931880414429657": {"handle": "tumeforv", "text": "Bareishotenとかカモシカ書店とか、静かで雰囲気いいブックカフェがいくつかあってオススメです！！"}, "2070052564352327978": {"handle": "yukiFFBE", "text": "唐揚げが美味しい！おきなのからあげ！"}, "2070070671749829023": {"handle": "Y4Bx1AjhOlfd9fx", "text": "以下おすすめ\n・opam\n・不均質な自然と人の美術館\n・宇佐神宮\n・東洋軒←ピーナッツくん中華\n・高崎山\n・ラムネ温泉"}, "2069946245226152301": {"handle": "ponzo_o", "text": "甘味茶屋は大分の郷土料理が食べられるのでオススメです！\n佐賀関だとお魚も美味しいけど、クロメも美味しいのでオススメです〜！\n\n\nhttps://\namamichaya.greater.jp"}, "2069926599580078211": {"handle": "bousaikomachi", "text": "大分県日田市周辺の郷土料理「もみじ」が最高にクレイジーで美味しいです！おすすめ"}, "2069932119888122321": {"handle": "jack330_akn", "text": "・東洋軒のとり天定食\n・ぽっぽおじさんの大分唐揚げ（おじさんの絵描き歌あるよ！）\n・激辛別府地獄カレースナック（ガチ恋さん…！）\n・ラクテンチ（レトロ遊園地）\n・やせうまとだんご汁（もちもち〜）\n・蒸しプリン\n・進撃の巨人ミュージアム（日田市）\n・日田大山ダム（エレン達の銅像！）"}, "2069976669641900182": {"handle": "gy47fv", "text": "車で入れるサファリパークとかあったような、、。知らんけど多分"}, "2069929323864465780": {"handle": "kinako_pokopea", "text": "別府にある友永パン屋は本当にオススメです！\nバターフランスめっちゃ美味しいです！\n外観もレトロでぽんぽこさん好きだと思います！\n\n\nhttps://\ninstagram.com/tomonaga_panya\n?igsh=NGQyNjU2cW01cW01\n…"}, "2070004838998639021": {"handle": "kansha_v6", "text": "ベタですけど　焼きそば想夫恋\n九重夢大吊橋　炭酸温泉山里の湯\n\n由布岳　九重連山　雄大な眺めに時間止まります"}, "2069999252223492136": {"handle": "HackHackZen", "text": "宇佐市ですが、道しるべのミルクセーキを是非是非食べて欲しいです！"}, "2070117658704613743": {"handle": "o7Q4g7vExWwhCmT", "text": "有名どころは皆さん書かれてるから地元っぽいところを！湯の里　山の湯！別府の野田にあるよー！傘かぶってお風呂入るの別府は温泉たくさん、カフェもあるしレトロたくさんよー！地獄もめぐっちょくれー！"}, "2069980156710773020": {"handle": "idliketoeatmeal", "text": "別府の「桜湯」！\n家族風呂(貸切)は湯船の種類(ヒノキ/御影石ほか)いっぱいあって、手ぶらでゆっくり温泉楽しめるよ\n日頃の疲れを癒しにぜひ"}, "2069933547633422454": {"handle": "kinako_pokopea", "text": "温泉は別府のひょうたん温泉がオススメです！\n砂風呂やミストサウナ、色んな風呂があって楽しめますよ！"}, "2069987042772259092": {"handle": "AoyagiTomato", "text": "山田別荘　趣あってオススメです(別府)"}, "2069937306694566245": {"handle": "hetakesi", "text": "佐伯なら海の市場〇ってとこ！\n豊後大野はサウナの街(ロッジきよかわおすすめ)！\n市内はランズカフェってとこのパフェがでかくて美味しい！！"}, "2069990893311115529": {"handle": "akashiro_831", "text": "みまつ珈琲店\n→自家焙煎やってる喫茶店お店の雰囲気がめちゃくちゃいいですよ\n\nhttps://\ncoffeemimatsu.com/index.php?Fron\ntPage\n…"}, "2070024848961876039": {"handle": "ponu_Bonheur", "text": "別府で食べた地獄蒸しが美味しかったよ！¨̮⃝  蒸しピザがとっても美味しかった♡♡"}, "2069963039319982485": {"handle": "1xLazffNEyCAanD", "text": "岡本屋地獄蒸しプリン(おいしかったᰔ​)\n地獄温泉ミュージアム(スタンプラリーしていくの楽しいよん)"}, "2069933322940342301": {"handle": "Chiyorot171007", "text": "とり天是非食べて欲しい"}, "2070046681950036093": {"handle": "vltuxq", "text": "別府と湯布院にある甘味茶屋おすすめです！！大分の郷土料理と和菓子もあって、古民家風の落ち着いた雰囲気でめちゃくちゃ素敵なのでぽんぽこさん絶対好きだと思います、、"}, "2069927622851850313": {"handle": "eyo_oyt", "text": "大分の中心街だと「府内温泉」と「こつこつ庵」ですかね。\n温泉と郷土料理を出す居酒屋さんなので手近で一気に大分を押さえられます"}, "2070101550249525406": {"handle": "GUARDRAILCRASH", "text": "ホーバークラフトが見れますよ\nあとは臼杵石仏のゆるキャラほっとさんがおすすめです"}, "2069929189323800602": {"handle": "a_gondou", "text": "お土産屋さんを見つけたら、柚子胡椒買ってみて！\n鍋にもいいし、ポン酢と柚子胡椒合わせて餃子食べたら美味いから！\nあと、『りゅうきゅう』という刺身の漬け料理！おすすめです！"}, "2069967396748837231": {"handle": "___A_T_M___", "text": "喫茶ムムムおすすめだよ\n別府だからグランシアタ付近じゃないけどオムライスもパスタも美味しいし店内落ち着いてて気持ちいいので是非"}, "2069940025756958738": {"handle": "painponpoko", "text": "ざびえる"}, "2069977543822987567": {"handle": "yun_sugar_salt", "text": "湯布院温泉♨️"}, "2069973445530861670": {"handle": "ukareponchi_com", "text": "もう1つ！\n柚子胡椒ならぬ、かぼすこしょう。ワイはこっちのが好きやで。"}, "2069926370969546983": {"handle": "melove72_", "text": "大分の郷土料理のりゅうきゅう丼めっちゃおいしいよー！食べてみてほしいあとは場所で言ったらサンリオキャラクターパークハーモニーランド"}, "2069945416603635776": {"handle": "Ak37458_05410", "text": "外にも中にも狸がいて本当に可愛い空間！ご飯もお安くおいしくておすすめ😋ただ人気なので電話予約してないと入れないかも🥲"}, "2070100155345580468": {"handle": "bour_pon", "text": "豊後高田に昭和ロマン蔵っていうところがあるよ！"}, "2069929086416507362": {"handle": "saaaay_u_ryu", "text": "湯布院昭和館！素敵なところでしたよー！"}, "2069991746516512866": {"handle": "yoppoko731", "text": "玖珠の海賊かりんとうめちゃくちゃオススメ！！"}, "2070014633222824337": {"handle": "yuno_kisen", "text": "別府:地獄めぐり\n7つの地獄をめぐる観光スポットです！\n別府鉄輪:ひょうたん温泉\nミシュランガイドで温泉として日本唯一の\n三ツ星を獲得した源泉掛け流しの日帰り温泉\n地獄蒸し\n温泉の蒸気で食材を蒸したご当地グルメ！\ncafe shu\n足湯が楽しめる和カフェです"}, "2069928188499939534": {"handle": "r_uno3", "text": "地獄蒸しプリン！\nだんご汁とかとり天も美味しいよ〜！！\n地獄めぐり行くなら海地獄の温泉たまごもぜひ"}, "2069932595518038133": {"handle": "susuu__pink", "text": "駅前の商店街の「五車堂」おすすめです！写真見つからなかったけど、店内もレトロでかわいいですボリューム満点で素敵なとこです！\nあと、「ランズ珈琲」っていうオシャうまカフェが駅近くに復活したのでぜひぽんぽこさんに行ってほしい！ご飯もパフェも美味しいです（2.3.4枚目）\n\n回覧板楽しみ"}, "2070057194851291548": {"handle": "mayokechan", "text": "別府の変な雑貨屋さん\nKURUKRU\nぽんぽこ絶対好きよ"}, "2069929285826252968": {"handle": "ewo_oku", "text": "ラクテンチ！めっちゃレトロで楽しい！！観覧車が有名だけど、ゴーカートがガチ山道でどこよりも面白い！！"}, "2069974832599691410": {"handle": "iamdoingwhat", "text": "別府の地獄温泉巡りはぜひ動画撮って欲しいです！！めちゃくちゃ面白いから！おすすめは坊主地獄！"}, "2069934017429029181": {"handle": "mamemame_ma83", "text": "豊後高田市の昭和の町\n大分市だと水族館のうみたまごですかね\n\nあとは謎のとり天せんべい、やせうま、からあげが美味しいです！"}, "2069926865129836680": {"handle": "skp_0417", "text": "別府温泉の「別府タオル」、レトロで可愛いから買いに行きたいなーと思ってる！\nあと文旦の皮を砂糖漬けにした「ザボン漬け」も綺麗だしおいしいよ"}, "2069926543103754419": {"handle": "Same_ppk", "text": "3年前に行った時地獄蒸し美味しかったよ!"}, "2070102608032014666": {"handle": "Leica_sunset", "text": "王府という中華料理店がおすすめです！"}, "2069954027056771241": {"handle": "Klgf4q", "text": "全部別府市になるけど別府冷麺、岡田屋（温泉卵とプリン）、東洋軒（とり天）、おしゃれ小屋（レトロ喫茶）もおすすめです🍽️\n安く入れる市営温泉や砂湯もあります♨️台風の影響なく大分を楽しめますように…！"}, "2069931510988407132": {"handle": "Mikeal_Glory", "text": "少食だと向いてないけど鳴門うどんが学生時代なら通ってそうなお食事どころで良かったですよ。\nあとは臼杵石仏。\nお土産ならざびえると臼杵煎餅。"}, "2069931830128849282": {"handle": "daitouryoudazo", "text": "豊後高田市の昭和の町はぽんぽこさん好みのレトロな感じかも。"}, "2069926411771740382": {"handle": "bousan_s", "text": "鉄輪むし湯は本当に新体験でした"}, "2069972806046294035": {"handle": "nasknkgr", "text": "ニラ豚でもう一軒おすすめが『炎』さんです！月曜から夜ふかしで注文から提供のスピードが速すぎるという件で取り上げられてました定食が1分半から2分で来るとか…"}, "2070087578737660089": {"handle": "Hamy11111", "text": "日田市の重要無形文化財、小鹿田焼(おんたやき)の器が素朴で美しくて大好きです"}, "2069933502175519154": {"handle": "pnnrn", "text": "別府の鉱泥温泉（泥のお風呂）がユニークで面白良かったよ～！※朝だけの営業なので注意\n\nhttps://\nonsen.nifty.com/beppushuuhen-o\nnsen/onsen007007/\n…\nグルメだと、吉野鶏めしっていうローカルごはんがガチで美味しかった…！お土産にもおすすめ！（スーパーのお総菜屋さんや、大分空港でもあるかも）\n\nhttps://\ntorimesi.jp"}, "2069926374639571108": {"handle": "SA_BOO_10", "text": "東洋軒の中津唐揚げ定食をぜひ！！！"}, "2069986443205001217": {"handle": "finedayz_dai", "text": "高城にある、王府（わんふー）っていう中華料理店がおすすめです‼︎一番人気はニラ豚ですが、蒸し鶏も美味ですそしてなにより提供スピードが爆速！ピーナッツくんにレビューしてほしーい"}, "2069958126691082325": {"handle": "Yamada_inuko", "text": "大分駅近くの「あんとれ」という洋食屋さんに行けー！お店の外観も店内もエモくて、ご飯も美味いぞー！アルバイトの女の子の制服が、ちょっと昔のメイドっぽいところも可愛い。名物のとり天もあるし、洋食屋なのに釜飯が美味い。好きすぎて週1で行ってた。"}, "2069960977295229067": {"handle": "pkp_ak", "text": "別府と湯布院にある「甘味茶屋」なら大体の大分名物が食べられるよ"}, "2070080539663696085": {"handle": "senbei795", "text": "ふるさときっちんかのん！\n\n私の友人が店主をしております！\n\n九重に店舗を構えており\n\n料理はどれも絶品ですよー！\n\n九重連山の景色も絶景で\n是非とも訪れて貰いたいですー"}, "2069973612447301714": {"handle": "TsurudaYu", "text": "かぼすがおいしいです。"}, "2069954093431595481": {"handle": "seiju_no_ju", "text": "会場から近い商店街にある喫茶店です。マスターがおひとりでされていて雰囲気がとても良きです。ぜひ行ってみてください！\n\n珈琲かわい"}, "2069933591019331660": {"handle": "mari3morimori", "text": "レストラン東洋軒のとり天\nあと扇羽屋と、食彩岬、とおせんぼ辺りが気になるから行ってみて欲しいです！(ぽんぽこさんレビュー待ち)"}, "2069927498176180252": {"handle": "Muhou", "text": "せきさば、せきあじ"}, "2070041395507962010": {"handle": "usagigapyokori", "text": "大分街中の金魚屋コーヒーってところが雰囲気良くて好き。"}, "2070078487403323541": {"handle": "shiokara003399", "text": "空港内にある寿司屋は県民はなかなか空港内ってこともあって行くこと少ないですが、味は間違いないです🍣"}, "2069952785588834464": {"handle": "rink_1012", "text": "与一のりゅうきゅう丼！！"}, "2069926892808139173": {"handle": "Ak37458_05410", "text": "別府から少し行くところにぽんぽこってご飯もデザートも美味しいカフェがあるよ！"}, "2069932554929803761": {"handle": "yskspring", "text": "佐賀関の関あじ！"}, "2069934731345670182": {"handle": "D5NB1G2", "text": "別府のそう深くない山の中(ぽんぽこが前に行った杉乃井ホテルの比較的近く)に野生の露天風呂がある"}, "2069932846119350431": {"handle": "yskspring", "text": "石仏のまち臼杵"}, "2069934044058681603": {"handle": "ukareponchi_com", "text": "ランチもあるからオススメ！郷土料理も食べられて、お魚美味しかった！"}, "2069940664360693824": {"handle": "hktn_tn", "text": "ぼんぽこちゃんにぜひみどり牛乳のコーヒー牛乳飲んでみて欲しいです！最近大分駅前にも直売所できたのでぜひ！"}, "2069959228497031277": {"handle": "pkp_ak", "text": "高崎山自然動物園行ってほしい〜！！\n野生の猿がめっっっちゃいる"}, "2069928557888115113": {"handle": "becco0715", "text": "書肆ゲンシ"}, "2069946229392544012": {"handle": "keshu_mii", "text": "日田市の進撃の巨人スポット巡り→中津市で中津唐揚げ→豊後高田市で昭和の町→宇佐市で宇佐神宮→別府市で温泉と喫茶店、とり天、パン屋など行って→道の駅たのうらら→うみたまごと高崎山（猿）→大分市というルートで、みなさんのおすすめに行きまくるのはどうでしょうか…"}, "2069967337818894811": {"handle": "2havh", "text": "ラクテンチたのしめそう！"}, "2069931415387713753": {"handle": "eggnrolleaster", "text": "ピューロランドの姉妹パーク、ハーモニーランドが日出町にあるよほぼ隣にあるスズラン食品館の有精卵も美味しいよー\n（明後日もハーモニーランドでキティちゃんに会ってから回覧板行くね！）"}, "2069926937192259695": {"handle": "137_kurohi0", "text": "湯布院フローラルビレッジと湯の坪街道で金賞コロッケ食べてください"}, "2070089992526049791": {"handle": "pokopii_nuts", "text": "会場から近い花樹苑っていうレトロな喫茶店おすすめです！！ナポリタン美味しかった〜♡"}, "2069990628478583087": {"handle": "skip_puri", "text": "別府駅近くのtea room cozy corner\n感じのいいお爺さんが趣味でやってるカウンター席のみのお店で\n店内ほんのり甘いミルクの香りが漂っててお茶もお菓子も最高なのでぜひ行ってみてほしいな！\nもしあればフルーツタルト食べてみてほしい！"}, "2069926148067439087": {"handle": "noel_pazudora", "text": "別府温泉か湯布院行きましょう！！"}, "2069962094251024523": {"handle": "DarkCureMarine", "text": "りぼん石垣店"}, "2069933571985535176": {"handle": "tamada145", "text": "別府の「友永パン」をオススメしたい！店内が！！どうしてもぽん氏に見て欲しいくらいほんとにめっちゃ良い！！\nSNSでは見れないから行って欲しい！\n出来たてのパンを自分のタイミングで買えるし、バターフランスまじで美味いよ！！\nでも日曜休みだし、台風だと休みがちだから行けたらで。。！！"}, "2069927318815170931": {"handle": "hatosablee1", "text": "ぽんぽこって名前のカフェがあるから絶対に行きたい！\nご飯も美味しそう！！"}, "2069926843290198142": {"handle": "ponpkski_", "text": "蒸しプリン！美味しいよ〜"}, "2069990365915164701": {"handle": "akashiro_831", "text": "大分の美味しいたこ焼き屋さん\nたこ焼きじろー\n\nhttps://\ntakoyaki-jiro.com/shop/\n→塩たこ焼きがまじでおすすめです。中トロタイプ\nてったこ\n→大分といえばてったこ。小粒で食べやすいしトッピングが多い！"}, "2069926694287507886": {"handle": "papershell45v", "text": "だんご汁っていう郷土料理が美味しいですよ！柚子こしょうたっぷり入れて食べてほしい！"}, "2070124910027141393": {"handle": "no8142006094621", "text": "ぽんぽこちゃんへ。とり天の発祥のお店「キッチン丸山」、ブックカフェがある本屋さん「カモシカ書店」、素敵だよ。"}}, "source_tweet": "2069925891178971414", "source_user": "ponpokoka"};
-const DATA = window.__OITA__;
-const AREAS = DATA.areas, SPOTS = DATA.spots, REPLIES = DATA.replies;
-const areaById = {}; AREAS.forEach(a=>areaById[a.id]=a);
-const CATS = [...new Set(SPOTS.filter(s=>s.cat!=='会場').map(s=>s.cat))];
-const CAT_COLOR = {"グルメ":"#e8543f","温泉":"#e0489a","カフェ・喫茶":"#b07d2a","観光":"#3f7fd6","レトロ":"#7b5cd6","雑貨・土産":"#2f9e7d","自然":"#2a8f6f","動物":"#d88c2a","会場":"#000"};
-
-document.getElementById('cnt-spot').textContent = SPOTS.length;
-document.getElementById('cnt-area').textContent = AREAS.filter(a=>SPOTS.some(s=>s.area===a.id)).length;
-document.getElementById('cnt-reply').textContent = new Set(SPOTS.flatMap(s=>s.tweets)).size;
-
-// ---------- Map ----------
-const map = L.map('map',{scrollWheelZoom:true}).setView([33.20,131.45], 9);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-  maxZoom:18, attribution:'© OpenStreetMap contributors'}).addTo(map);
-const cluster = L.markerClusterGroup({maxClusterRadius:38, spiderfyOnMaxZoom:true});
-const markerBySlug = {};
-SPOTS.forEach(s=>{
-  const col = areaById[s.area] ? areaById[s.area].color : '#888';
-  const isVenue = s.cat==='会場';
-  const m = L.circleMarker([s.lat,s.lng],{
-    radius:isVenue?9:6, color:'#00000055', weight:isVenue?3:1.5,
-    fillColor: isVenue?'#111':col, fillOpacity:.92
-  });
-  m.bindPopup(`<div class="pop-name">${isVenue?'🎤 ':''}${esc(s.name)}</div>`+
-    `<div class="pop-area">${esc(areaById[s.area].name)} ・ ${esc(s.cat)}${s.approx?' ・ およその位置':''}</div>`+
-    (s.tweets.length?`<button class="pop-btn" onclick="openModal('${s.slug}')">元リプを見る (${s.tweets.length})</button>`:''));
-  m.spotSlug=s.slug;
-  markerBySlug[s.slug]=m;
-  cluster.addLayer(m);
-});
-map.addLayer(cluster);
-
-// ---------- Filters state ----------
-let activeCats = new Set(CATS), activeAreas = new Set(AREAS.map(a=>a.id)), q='';
-
-// category filter chips
-const catWrap=document.getElementById('catfilter');
-CATS.forEach(c=>{
-  const el=document.createElement('div'); el.className='cfilter'; el.dataset.on='1'; el.dataset.cat=c;
-  el.innerHTML=`<span class="dot" style="background:${CAT_COLOR[c]||'#888'}"></span>${c}`;
-  el.onclick=()=>{ if(activeCats.has(c)){activeCats.delete(c);el.dataset.on='0';}else{activeCats.add(c);el.dataset.on='1';} render(); };
-  catWrap.appendChild(el);
-});
-// area filter chips
-const areaWrap=document.getElementById('areafilter');
-AREAS.filter(a=>SPOTS.some(s=>s.area===a.id)).forEach(a=>{
-  const el=document.createElement('div'); el.className='cfilter'; el.dataset.on='1';
-  el.innerHTML=`<span class="dot" style="background:${a.color}"></span>${a.name}`;
-  el.onclick=()=>{ if(activeAreas.has(a.id)){activeAreas.delete(a.id);el.dataset.on='0';}else{activeAreas.add(a.id);el.dataset.on='1';} render(); };
-  areaWrap.appendChild(el);
-});
-document.getElementById('search').addEventListener('input',e=>{q=e.target.value.trim().toLowerCase(); render();});
-
-function visible(s){
-  if(s.cat!=='会場' && !activeCats.has(s.cat)) return false;
-  if(!activeAreas.has(s.area)) return false;
-  if(q && !(s.name.toLowerCase().includes(q)||s.desc.toLowerCase().includes(q))) return false;
-  return true;
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// href に入れてよい URL は http(s) だけ (javascript: 等は空にしてリンク自体を出さない)
+function safeUrl(u){ u=(u==null?'':String(u)).trim(); return /^https?:\/\/[^\s]+$/i.test(u)?u:''; }
+// Places の weekdayDescriptions（月曜始まりの7行）を曜日と時間の2列に割る
+function hoursWeek(list){
+  return '<div class="hours-week">'+list.map(line=>{
+    const m=String(line).match(/^\s*([^:：]{1,4})[:：]\s*(.*)$/);
+    const day=m?m[1]:'', val=m?m[2]:String(line);
+    const closed=/定休日|休業/.test(val);
+    return `<span class="d">${esc(day)}</span>`+
+           `<span class="${closed?'closed':''}">${esc(val)}</span>`;
+  }).join('')+'</div>';
 }
-
-// ---------- List ----------
-const listEl=document.getElementById('list');
-function render(){
-  // map markers
-  Object.entries(markerBySlug).forEach(([slug,m])=>{
-    const s=SPOTS.find(x=>x.slug===slug);
-    if(visible(s)){ if(!cluster.hasLayer(m)) cluster.addLayer(m);} else { if(cluster.hasLayer(m)) cluster.removeLayer(m);}
-  });
-  // list
-  listEl.innerHTML='';
-  AREAS.forEach(a=>{
-    const items=SPOTS.filter(s=>s.area===a.id && visible(s));
-    if(!items.length) return;
-    const block=document.createElement('div'); block.className='area-block';
-    const head=document.createElement('div'); head.className='area-head';
-    head.innerHTML=`<span class="swatch" style="background:${a.color}"></span><h2>${esc(a.name)}</h2><span class="n">${items.length}</span>`;
-    const grid=document.createElement('div'); grid.className='spotgrid';
-    head.onclick=()=>{ grid.style.display = grid.style.display==='none'?'flex':'none'; };
-    items.forEach(s=>{
-      const sp=document.createElement('div'); sp.className='spot';
-      sp.innerHTML=`<span class="nm">${s.cat==='会場'?'🎤 ':''}${esc(s.name)}</span>`+
-        `<span class="ct">${esc(s.cat)}</span>`+
-        (s.tweets.length?`<span class="tw">𝕏${s.tweets.length}</span>`:'')+
-        (s.approx?'<span class="approx"> ・およその位置</span>':'');
-      sp.addEventListener('click',()=>openModal(s.slug));
-      grid.appendChild(sp);
-    });
-    block.appendChild(head); block.appendChild(grid); listEl.appendChild(block);
-  });
+function ytOf(s){return s.sources.filter(x=>x.type==='youtube').map(x=>x.id);}
+function xOf(s){return s.sources.filter(x=>x.type==='x');}
+function distM(a,b){ // 2点間の距離(m)
+  const r=6371000, p1=a.lat*Math.PI/180, p2=b.lat*Math.PI/180, dp=(b.lat-a.lat)*Math.PI/180, dl=(b.lng-a.lng)*Math.PI/180;
+  const h=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  return 2*r*Math.asin(Math.sqrt(h));
 }
-render();
+function fmtDist(m){ return m<950 ? Math.round(m/10)*10+'m' : (m/1000).toFixed(m<9950?1:0)+'km'; }
+let toastTimer=null;
+function toast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('on'),2200);
+}
+function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,v); return true; }catch(e){ return false; } }
 
-// ---------- Modal ----------
-const backdrop=document.getElementById('backdrop');
-let lastSlug=null;
-function openModal(slug){
-  const s=SPOTS.find(x=>x.slug===slug); if(!s) return;
-  if(backdrop.classList.contains('on') && lastSlug===slug) return;
-  lastSlug=slug;
-  document.getElementById('m-title').textContent=(s.cat==='会場'?'🎤 ':'')+s.name;
-  document.getElementById('m-sub').textContent=`${areaById[s.area].name} ・ ${s.cat}`;
-  const body=document.getElementById('m-body');
-  let html=`<div class="modal-desc">${esc(s.desc)}</div>`;
-  if(s.approx) html+=`<div class="modal-note">※ 番地が確定できなかったため、エリア内のおよその位置に配置しています。</div>`;
-  if(s.tweets.length){
-    html+=`<div class="reply-label">🍃 おすすめしてくれた元リプ（${s.tweets.length}件）</div>`;
-    s.tweets.forEach(id=>{
-      const r=REPLIES[id]||{};
-      html+=`<div class="embed-wrap" data-tid="${id}">`+
-        `<div class="fallback">`+
-          `<div class="fb-user">@${esc(r.handle||'')}</div>`+
-          `<div class="fb-text">${esc(r.text||'')}</div>`+
-          `<a class="fb-link" href="https://x.com/${esc(r.handle||'i')}/status/${id}" target="_blank" rel="noopener">𝕏 元のポストを開く ↗</a>`+
-        `</div>`+
-        `<div class="tweet-slot" id="tw-${id}"></div>`+
-      `</div>`;
-    });
-  } else {
-    html+=`<div class="loading">このスポットに紐づく個別リプはありません。</div>`;
+async function loadJSON(p){
+  const r=await fetch(p+'?v='+Date.now());
+  if(!r.ok) throw new Error(p+' → HTTP '+r.status);
+  return r.json();
+}
+(async()=>{
+  try{
+    const [cfg,spotsData,videos]=await Promise.all([
+      loadJSON('data/config.json'), loadJSON('data/spots.json'), loadJSON('data/videos.json')]);
+    boot(cfg, spotsData.areas, spotsData.spots, videos);
+  }catch(e){
+    document.getElementById('list').innerHTML =
+      '<div class="load-error">データの読み込みに失敗しました（'+esc(e.message)+'）。<br>'+
+      'ローカルで file:// のまま開いている場合は、リポジトリ直下で <code>python -m http.server</code> を実行し '+
+      '<code>http://localhost:8000/</code> から開いてください。</div>';
   }
-  body.innerHTML=html;
-  body.scrollTop=0;
-  backdrop.classList.add('on');
-  // render official embeds (with fallback already shown)
-  if(window.twttr && window.twttr.ready){
-    window.twttr.ready(tw=>{
-      s.tweets.forEach(id=>{
-        const slot=document.getElementById('tw-'+id); if(!slot) return;
-        tw.widgets.createTweet(id, slot, {conversation:'none', theme:'light', align:'center', dnt:true})
-          .then(el=>{ if(el){ const fb=slot.parentElement.querySelector('.fallback'); if(fb) fb.style.display='none'; } })
-          .catch(()=>{});
+})();
+
+function boot(CFG, AREAS, SPOTS, VIDEOS){
+  document.title = CFG.title || document.title;
+  document.querySelector('meta[name=description]').content = CFG.description||'';
+  document.querySelector('meta[property="og:title"]').content = CFG.title||'';
+  document.querySelector('meta[property="og:description"]').content = CFG.description||'';
+  const fav=document.createElement('link'); fav.rel='icon';
+  fav.href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E"+encodeURIComponent(CFG.favicon||'📍')+"%3C/text%3E%3C/svg%3E";
+  document.head.appendChild(fav);
+  document.getElementById('h-title').innerHTML = CFG.h1||CFG.title||'';
+  document.getElementById('h-lead').innerHTML = CFG.lead||'';
+  document.getElementById('h-meta').innerHTML = CFG.meta||'';
+  document.getElementById('h-footer').innerHTML = CFG.footer||'';
+  const aboutBtn=document.getElementById('about-btn'), about=document.getElementById('about');
+  function setAbout(open){ about.hidden=!open; aboutBtn.setAttribute('aria-expanded',open?'true':'false'); aboutBtn.textContent=open?'❓ これはなに？ ▲':'❓ これはなに？'; }
+  aboutBtn.onclick=()=>setAbout(about.hidden);
+  document.getElementById('about-close').onclick=()=>setAbout(false);
+  // 特別ハイライト（mark）。config に mark_emoji がある時だけ有効
+  const markOf = s => (s.mark && CFG.mark_emoji) ? ' '+CFG.mark_emoji : '';
+  if(CFG.legend_extra) document.getElementById('legend-extra').innerHTML = CFG.legend_extra;
+
+  const areaById={}; AREAS.forEach(a=>areaById[a.id]=a);
+  const bySlug={}; SPOTS.forEach(s=>bySlug[s.slug]=s);
+  const CATS=[...new Set(SPOTS.filter(s=>s.cat!=='会場').map(s=>s.cat))];
+  const CAT_COLOR={"グルメ":"#e8543f","温泉":"#e0489a","カフェ・喫茶":"#b07d2a","観光":"#3f7fd6","レトロ":"#7b5cd6","雑貨・土産":"#2f9e7d","自然":"#2a8f6f","動物":"#d88c2a","体験":"#8a5cd6","宿":"#4a7fb5","会場":"#000"};
+  const areaName = s => areaById[s.area] ? areaById[s.area].name : '';
+  const nameOf = s => (s.cat==='会場'?'🎤 ':'')+s.name+markOf(s);
+
+  document.getElementById('cnt-spot').textContent = SPOTS.length;
+  document.getElementById('cnt-area').textContent = AREAS.filter(a=>SPOTS.some(s=>s.area===a.id)).length;
+  const ytTotal = new Set(SPOTS.flatMap(ytOf)).size;
+  if(ytTotal){ document.getElementById('cnt-video').textContent=ytTotal; document.getElementById('pill-video').style.display=''; }
+  const xTotal = new Set(SPOTS.flatMap(s=>xOf(s).map(x=>x.url||('anon:'+(x.date||'')+':'+(x.quote||'').slice(0,16))))).size;
+  if(xTotal){ document.getElementById('cnt-x').textContent=xTotal; document.getElementById('pill-x').style.display=''; }
+
+  const center=CFG.map_center||[36.55,136.60];
+  const map=L.map('map',{scrollWheelZoom:true}).setView(center, CFG.map_zoom||10);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18, attribution:'© OpenStreetMap contributors'}).addTo(map);
+  // 縮尺バー（左下・メートルのみ）。棒の幅に収まるキリのよい距離を自動で選ぶ
+  L.control.scale({position:'bottomleft', metric:true, imperial:false, maxWidth:120}).addTo(map);
+  const cluster=L.markerClusterGroup({maxClusterRadius:38, spiderfyOnMaxZoom:true});
+  const markerBySlug={};
+  // 指でのタップは狙いがずれやすいので、粗いポインタ（タッチ）では点を大きくし、
+  // さらに半透明の白いハロー（太いストローク）で当たり判定そのものを広げる。
+  const COARSE=window.matchMedia&&window.matchMedia('(pointer:coarse)').matches;
+  const R=COARSE?9:7, RV=COARSE?12:10, HALO=COARSE?13:7;
+  SPOTS.forEach(s=>{
+    const col=areaById[s.area]?areaById[s.area].color:'#888';
+    const isVenue=s.cat==='会場';
+    const m=L.circleMarker([s.lat,s.lng],{ radius:isVenue?RV:R, color:'#fff', opacity:.5, weight:HALO,
+      fillColor:isVenue?'#111':col, fillOpacity:.95 });
+    // 中間のフキダシは挟まず、タップで直接詳細モーダルを開く
+    m.on('click',()=>openModal(s.slug));
+    m.spotSlug=s.slug; m.spot=s; markerBySlug[s.slug]=m; cluster.addLayer(m);
+  });
+  map.addLayer(cluster);
+  // 動線（ブックマークグループ）と起点ピンは、クラスタとは別レイヤーに描く
+  const routeLayer=L.layerGroup().addTo(map);
+  const originLayer=L.layerGroup().addTo(map);
+
+  // ある程度ズームしたら、クリックしなくてもスポット名のフキダシを出す。
+  // permanent ツールチップは「地図に載った瞬間」に自動で開くので、
+  // クラスタから解けたマーカーにもそのまま追随する。
+  const LABEL_ZOOM=14;
+  let labelsOn=false;
+  function bindLabel(m){
+    if(m.getTooltip()) return;
+    const s=m.spot;
+    const col=s.cat==='会場'?'#111':(areaById[s.area]?areaById[s.area].color:'#888');
+    m.bindTooltip(`<span class="ldot" style="background:${col}"></span>${s.cat==='会場'?'🎤 ':''}${esc(s.name)}${markOf(s)}`,
+      {permanent:true, direction:'top', offset:[0,-((s.cat==='会場'?RV:R)+3)],
+       className:'spot-label', opacity:1, interactive:true});
+    m.getTooltip().on('click',()=>openModal(s.slug));  // ラベル自体もタップ判定に使う
+  }
+  function syncLabels(){
+    const on=map.getZoom()>=LABEL_ZOOM;
+    if(on===labelsOn) return;
+    labelsOn=on;
+    Object.values(markerBySlug).forEach(m=>{ on?bindLabel(m):m.unbindTooltip(); });
+  }
+  map.on('zoomend', syncLabels);
+
+  // ===== ブックマーク（localStorage・ログイン不要） =====
+  // ブックマーク＝いずれかのグループに入っていること。★は「追加先グループ」に入れる／全グループから外す。
+  const BM_KEY='spotmap:bm:'+location.pathname;
+  const BM_MAX_GROUPS=10, BM_MAX_SPOTS=100, NAME_MAX=30;
+  const GROUP_COLORS=['#e8543f','#3f7fd6','#2f9e7d','#e0489a','#b07d2a','#7b5cd6','#d88c2a','#1f8f8f','#4a7fb5','#3a2a1c'];
+  let BM={groups:[],active:null};
+  function bmLoad(){
+    try{ const j=JSON.parse(lsGet(BM_KEY)||'null'); if(j&&Array.isArray(j.groups)) BM=j; }catch(e){}
+    BM.groups=(BM.groups||[]).filter(g=>g&&g.id).slice(0,BM_MAX_GROUPS).map(g=>({
+      id:String(g.id), name:String(g.name||'').slice(0,NAME_MAX), color:g.color||GROUP_COLORS[0], line:!!g.line,
+      slugs:[...new Set((g.slugs||[]).filter(sl=>bySlug[sl]))].slice(0,BM_MAX_SPOTS)}));
+    if(!BM.groups.some(g=>g.id===BM.active)) BM.active=BM.groups[0]?BM.groups[0].id:null;
+  }
+  function bmSave(){ if(!lsSet(BM_KEY,JSON.stringify(BM))) toast('保存できませんでした（ブラウザのストレージが使えないようです）'); }
+  const uid=()=>'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const groupById=id=>BM.groups.find(g=>g.id===id);
+  const activeGroup=()=>groupById(BM.active)||BM.groups[0]||null;
+  const groupsOf=slug=>BM.groups.filter(g=>g.slugs.includes(slug));
+  const isBm=slug=>BM.groups.some(g=>g.slugs.includes(slug));
+  const bmAll=()=>[...new Set(BM.groups.flatMap(g=>g.slugs))];
+  function newGroupName(){ let n=BM.groups.length+1; while(BM.groups.some(g=>g.name==='グループ'+n)) n++; return 'グループ'+n; }
+  function groupCreate(name){
+    if(BM.groups.length>=BM_MAX_GROUPS){ toast(`グループは最大${BM_MAX_GROUPS}個までです`); return null; }
+    const used=new Set(BM.groups.map(g=>g.color));
+    const color=GROUP_COLORS.find(c=>!used.has(c))||GROUP_COLORS[BM.groups.length%GROUP_COLORS.length];
+    const g={id:uid(), name:(name||newGroupName()).slice(0,NAME_MAX), color, line:false, slugs:[]};
+    BM.groups.push(g); BM.active=g.id; return g;
+  }
+  function groupAdd(g, slug){
+    if(g.slugs.includes(slug)) return true;
+    if(g.slugs.length>=BM_MAX_SPOTS){ toast(`「${g.name}」は${BM_MAX_SPOTS}件でいっぱいです`); return false; }
+    g.slugs.push(slug); return true;
+  }
+  function bmToggle(slug){
+    const s=bySlug[slug]; if(!s) return;
+    if(isBm(slug)){
+      BM.groups.forEach(g=>{ g.slugs=g.slugs.filter(x=>x!==slug); });
+      toast(`「${s.name}」のブックマークを解除しました`);
+    }else{
+      let g=activeGroup(); if(!g) g=groupCreate('ブックマーク'); if(!g) return;
+      if(!groupAdd(g,slug)) return;
+      toast(`「${g.name}」に追加しました`);
+    }
+    bmChanged();
+  }
+  function bmChanged(){
+    bmSave(); refreshStars(); renderBookmarks(); syncRoutes(); updateModalGroups();
+    if(bmOnly || sortMode==='near') render();
+  }
+  function refreshStars(){
+    const n=bmAll().length;
+    document.getElementById('bm-count').textContent=n;
+    document.getElementById('bm-only-n').textContent=n?`(${n})`:'';
+    const ag=activeGroup();
+    document.getElementById('bm-active-name').textContent=ag?`「${ag.name}」`:'（★を押すと自動でグループが作られます）';
+    document.querySelectorAll('[data-bm]').forEach(b=>{
+      const on=isBm(b.dataset.bm); b.classList.toggle('on',on);
+      if(b.classList.contains('bmbtn')) b.textContent=on?'★ ブックマーク済み':'☆ ブックマーク';
+      else b.textContent=on?'★':'☆';
+      b.title=on?'ブックマークを解除':'ブックマークに追加';
+    });
+  }
+  // ★ボタンはどこにあっても同じ挙動（タイルのクリックより先に捕まえて、詳細を開かせない）
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-bm]'); if(!b) return;
+    e.stopPropagation(); e.preventDefault(); bmToggle(b.dataset.bm);
+  },true);
+
+  // --- 動線：グループごとに色の違う線を「表示順」で結び、順番の数字を打つ ---
+  function syncRoutes(){
+    routeLayer.clearLayers();
+    BM.groups.filter(g=>g.line&&g.slugs.length).forEach(g=>{
+      const pts=g.slugs.map(sl=>bySlug[sl]).filter(Boolean);
+      if(pts.length>=2){
+        L.polyline(pts.map(s=>[s.lat,s.lng]),{color:'#fff',weight:7,opacity:.7,lineJoin:'round'}).addTo(routeLayer);
+        L.polyline(pts.map(s=>[s.lat,s.lng]),{color:g.color,weight:4,opacity:.9,lineJoin:'round'}).addTo(routeLayer);
+      }
+      pts.forEach((s,i)=>{
+        L.marker([s.lat,s.lng],{icon:L.divIcon({className:'rt-num',html:`<span style="background:${g.color}" title="${esc(g.name)} ${i+1}: ${esc(s.name)}">${i+1}</span>`,
+          iconSize:[22,22],iconAnchor:[11,11]}), zIndexOffset:1000, keyboard:false})
+          .on('click',()=>openModal(s.slug)).addTo(routeLayer);
       });
     });
   }
-}
-function closeModal(){ backdrop.classList.remove('on'); lastSlug=null; }
-document.getElementById('m-close').onclick=closeModal;
-backdrop.addEventListener('click',e=>{ if(e.target===backdrop) closeModal(); });
-document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
-window.openModal=openModal;
+  function fitGroup(g){
+    const pts=g.slugs.map(sl=>bySlug[sl]).filter(Boolean); if(!pts.length) return;
+    document.getElementById('map').scrollIntoView({behavior:'smooth', block:'center'});
+    if(pts.length===1) map.setView([pts[0].lat,pts[0].lng], Math.max(map.getZoom(),14));
+    else map.fitBounds(L.latLngBounds(pts.map(s=>[s.lat,s.lng])),{padding:[40,40],maxZoom:15});
+  }
 
-function esc(s){return (s==null?'':String(s)).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  // --- ブックマークパネル ---
+  const bmListEl=document.getElementById('bmlist');
+  function renderBookmarks(){
+    bmListEl.innerHTML='';
+    document.getElementById('bm-newgrp').disabled = BM.groups.length>=BM_MAX_GROUPS;
+    if(!BM.groups.length){
+      bmListEl.innerHTML='<div class="empty-note">まだブックマークがありません。<br>一覧やスポット詳細の ☆ を押すと、ここに集まります。<br>「＋ グループを作成」で day1 / day2 のように行程を分けることもできます。</div>';
+      return;
+    }
+    BM.groups.forEach((g,gi)=>{
+      const block=document.createElement('div'); block.className='grp'; block.dataset.active=g.id===BM.active?'1':'0';
+      const head=document.createElement('div'); head.className='grp-head';
+      head.innerHTML=`<span class="swatch" style="background:${g.color}"></span>`+
+        `<span class="gname">${esc(g.name)}</span>`+
+        (g.id===BM.active?'<span class="badge">★の追加先</span>':'')+
+        `<span class="n">${g.slugs.length}/${BM_MAX_SPOTS}</span>`+
+        `<span class="gtools">`+
+          `<button type="button" class="line" data-on="${g.line?'1':'0'}" title="このグループのスポットを表示順に線で結んで地図に描く">🧭 動線</button>`+
+          `<button type="button" class="fit" title="地図でこのグループを見る" ${g.slugs.length?'':'disabled'}>🗺️</button>`+
+          `<button type="button" class="up" title="上へ" ${gi===0?'disabled':''}>▲</button>`+
+          `<button type="button" class="down" title="下へ" ${gi===BM.groups.length-1?'disabled':''}>▼</button>`+
+          `<button type="button" class="ren" title="名前を変更">✎</button>`+
+          `<button type="button" class="danger del" title="グループを削除">🗑</button>`+
+        `</span>`;
+      // 見出しタップ＝★の追加先にする（ツールボタンは除く）
+      head.addEventListener('click',e=>{ if(e.target.closest('button,input')) return; if(BM.active!==g.id){ BM.active=g.id; bmSave(); refreshStars(); renderBookmarks(); } });
+      const tools=head.querySelector('.gtools');
+      tools.querySelector('.line').onclick=()=>{ g.line=!g.line; bmSave(); syncRoutes(); renderBookmarks(); if(g.line){ if(g.slugs.length<2) toast('スポットが2件以上あると線で結ばれます'); fitGroup(g); } };
+      tools.querySelector('.fit').onclick=()=>fitGroup(g);
+      tools.querySelector('.up').onclick=()=>{ BM.groups.splice(gi,1); BM.groups.splice(gi-1,0,g); bmSave(); renderBookmarks(); };
+      tools.querySelector('.down').onclick=()=>{ BM.groups.splice(gi,1); BM.groups.splice(gi+1,0,g); bmSave(); renderBookmarks(); };
+      tools.querySelector('.ren').onclick=()=>startRename(head,g);
+      const del=tools.querySelector('.del');
+      del.onclick=()=>{
+        if(!del.classList.contains('confirm')){
+          del.classList.add('confirm'); del.textContent=`🗑 「${g.name}」を削除する（もう一度押す）`;
+          setTimeout(()=>{ del.classList.remove('confirm'); del.textContent='🗑'; },4000);
+          return;
+        }
+        BM.groups=BM.groups.filter(x=>x.id!==g.id);
+        if(BM.active===g.id) BM.active=BM.groups[0]?BM.groups[0].id:null;
+        toast(`「${g.name}」を削除しました`); bmChanged();
+      };
+      const body=document.createElement('div'); body.className='grp-body';
+      if(!g.slugs.length){
+        body.innerHTML='<div class="grp-empty">このグループは空です。見出しをタップして「★の追加先」にしてから、一覧の ☆ を押すとここに入ります。</div>';
+      }else{
+        g.slugs.forEach((sl,i)=>{
+          const s=bySlug[sl]; if(!s) return;
+          const row=document.createElement('div'); row.className='bm-row';
+          row.innerHTML=`<span class="num" style="background:${g.color}">${i+1}</span>`+
+            `<span class="nm">${esc(nameOf(s))}</span>`+
+            `<span class="ct">${esc(areaName(s))} ・ ${esc(s.cat)}</span>`+
+            `<span class="rtools">`+
+              `<button type="button" class="up" title="上へ" ${i===0?'disabled':''}>▲</button>`+
+              `<button type="button" class="down" title="下へ" ${i===g.slugs.length-1?'disabled':''}>▼</button>`+
+              `<button type="button" class="rm" title="このグループから外す">✕</button></span>`;
+          row.querySelector('.nm').onclick=()=>openModal(s.slug);
+          row.querySelector('.up').onclick=()=>{ g.slugs.splice(i,1); g.slugs.splice(i-1,0,sl); bmSave(); renderBookmarks(); syncRoutes(); };
+          row.querySelector('.down').onclick=()=>{ g.slugs.splice(i,1); g.slugs.splice(i+1,0,sl); bmSave(); renderBookmarks(); syncRoutes(); };
+          row.querySelector('.rm').onclick=()=>{ g.slugs=g.slugs.filter(x=>x!==sl); bmChanged(); };
+          body.appendChild(row);
+        });
+      }
+      block.appendChild(head); block.appendChild(body); bmListEl.appendChild(block);
+    });
+  }
+  function startRename(head,g){
+    const span=head.querySelector('.gname'); if(!span||span.tagName==='INPUT') return;
+    const inp=document.createElement('input'); inp.className='gname'; inp.value=g.name; inp.maxLength=NAME_MAX;
+    span.replaceWith(inp); inp.focus(); inp.select();
+    let done=false;
+    const commit=()=>{ if(done) return; done=true; const v=inp.value.trim().slice(0,NAME_MAX); if(v) g.name=v; bmSave(); refreshStars(); renderBookmarks(); syncRoutes(); };
+    inp.addEventListener('keydown',e=>{ if(e.key==='Enter') commit(); if(e.key==='Escape'){ done=true; renderBookmarks(); } });
+    inp.addEventListener('blur',commit);
+  }
+  document.getElementById('bm-newgrp').onclick=()=>{ const g=groupCreate(); if(g){ bmSave(); refreshStars(); renderBookmarks(); toast(`「${g.name}」を作成しました（✎ で名前を変えられます）`); } };
+
+  // --- タブ ---
+  const tabAreas=document.getElementById('tab-areas'), tabBm=document.getElementById('tab-bm');
+  function showTab(which){
+    const bm=which==='bm';
+    tabAreas.dataset.on=bm?'0':'1'; tabBm.dataset.on=bm?'1':'0';
+    document.getElementById('panel-areas').hidden=bm; document.getElementById('panel-bm').hidden=!bm;
+  }
+  tabAreas.onclick=()=>showTab('areas'); tabBm.onclick=()=>showTab('bm');
+
+  // ===== フィルタ =====
+  let activeCats=new Set(CATS), activeAreas=new Set(AREAS.map(a=>a.id)), q='';
+  let srcYt=true, srcX=true, author='', bmOnly=false, sortMode='area', origin=null;
+  const catWrap=document.getElementById('catfilter');
+  CATS.forEach(c=>{
+    const el=document.createElement('div'); el.className='cfilter'; el.dataset.on='1'; el.dataset.cat=c;
+    el.innerHTML=`<span class="dot" style="background:${CAT_COLOR[c]||'#888'}"></span>${esc(c)}`;
+    el.onclick=()=>{ if(activeCats.has(c)){activeCats.delete(c);el.dataset.on='0';}else{activeCats.add(c);el.dataset.on='1';} render(); };
+    catWrap.appendChild(el);
+  });
+  const areaWrap=document.getElementById('areafilter');
+  AREAS.filter(a=>SPOTS.some(s=>s.area===a.id)).forEach(a=>{
+    const el=document.createElement('div'); el.className='cfilter'; el.dataset.on='1';
+    el.innerHTML=`<span class="dot" style="background:${a.color}"></span>${esc(a.name)}`;
+    el.onclick=()=>{ if(activeAreas.has(a.id)){activeAreas.delete(a.id);el.dataset.on='0';}else{activeAreas.add(a.id);el.dataset.on='1';} render(); };
+    areaWrap.appendChild(el);
+  });
+  const searchEl=document.getElementById('search');
+  searchEl.addEventListener('input',e=>{q=e.target.value.trim().toLowerCase(); render();});
+
+  // 出典の種類（YouTube / X）。両方ONが標準、片方だけにすると限定になる
+  const srcWrap=document.getElementById('srcfilter');
+  const srcDefs=[['yt','▶ YouTubeのおすすめ','#e62117'],['x','𝕏 Xのおすすめ','#111']];
+  if(!ytTotal) srcDefs.splice(0,1); if(!xTotal) srcDefs.splice(srcDefs.findIndex(d=>d[0]==='x'),1);
+  srcDefs.forEach(([k,label,col])=>{
+    const el=document.createElement('div'); el.className='cfilter srcchip'; el.dataset.on='1';
+    el.innerHTML=`<span class="dot" style="background:${col}"></span>${label}`;
+    el.onclick=()=>{ if(k==='yt') srcYt=!srcYt; else srcX=!srcX; el.dataset.on=(k==='yt'?srcYt:srcX)?'1':'0'; render(); };
+    srcWrap.appendChild(el);
+  });
+  // おすすめした人（Xの投稿者・YouTubeチャンネル）。件数順
+  const authorSel=document.getElementById('author');
+  const authorCount={};
+  SPOTS.forEach(s=>{ const seen=new Set(); s.sources.forEach(x=>{
+    let k=null;
+    if(x.type==='x' && x.author && x.anon!==true) k='x:'+x.author;
+    if(x.type==='youtube'){ const ch=(VIDEOS[x.id]||{}).channel; if(ch) k='yt:'+ch; }
+    if(k && !seen.has(k)){ seen.add(k); authorCount[k]=(authorCount[k]||0)+1; }
+  }); });
+  Object.entries(authorCount).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).forEach(([k,n])=>{
+    const o=document.createElement('option'); o.value=k;
+    o.textContent=(k.startsWith('x:')?'𝕏 @'+k.slice(2):'▶ '+k.slice(3))+`（${n}）`;
+    authorSel.appendChild(o);
+  });
+  authorSel.onchange=()=>{ author=authorSel.value; render(); };
+  function byAuthor(s){
+    if(!author) return true;
+    if(author.startsWith('x:')) return xOf(s).some(x=>x.author===author.slice(2) && x.anon!==true);
+    return ytOf(s).some(id=>(VIDEOS[id]||{}).channel===author.slice(3));
+  }
+  // ブックマークのみ
+  const bmOnlyEl=document.getElementById('bm-only');
+  bmOnlyEl.onclick=()=>{ bmOnly=!bmOnly; bmOnlyEl.dataset.on=bmOnly?'1':'0'; render(); };
+  // 並び順（近い順は起点が要る）
+  const sortSel=document.getElementById('sort'), originBar=document.getElementById('originbar');
+  const dl=document.getElementById('spot-dl');
+  SPOTS.forEach(s=>{ const o=document.createElement('option'); o.value=s.name; dl.appendChild(o); });
+  function setOrigin(o){
+    origin=o; document.getElementById('origin-label').textContent=o?o.label:'未設定';
+    originLayer.clearLayers();
+    if(o) L.marker([o.lat,o.lng],{icon:L.divIcon({className:'origin-pin',html:'<span></span>',iconSize:[16,16],iconAnchor:[8,16]}),
+      zIndexOffset:2000, keyboard:false, interactive:false}).bindTooltip('起点: '+esc(o.label),{direction:'top',offset:[0,-14]}).addTo(originLayer);
+    render();
+  }
+  sortSel.onchange=()=>{
+    sortMode=sortSel.value; originBar.hidden = sortMode!=='near';
+    if(sortMode==='near' && !origin){ const c=map.getCenter(); setOrigin({lat:c.lat,lng:c.lng,label:'地図の中心'}); }
+    else render();
+  };
+  document.getElementById('org-center').onclick=()=>{ const c=map.getCenter(); setOrigin({lat:c.lat,lng:c.lng,label:'地図の中心'}); toast('いまの地図の中心を起点にしました'); };
+  document.getElementById('org-here').onclick=()=>{
+    if(!navigator.geolocation){ toast('この端末では現在地を取得できません'); return; }
+    toast('現在地を取得しています…');
+    navigator.geolocation.getCurrentPosition(p=>{ setOrigin({lat:p.coords.latitude,lng:p.coords.longitude,label:'現在地'}); toast('現在地を起点にしました'); },
+      ()=>toast('現在地を取得できませんでした（位置情報の許可をご確認ください）'),{timeout:10000,maximumAge:60000});
+  };
+  const orgSpot=document.getElementById('org-spot');
+  orgSpot.addEventListener('change',()=>{
+    const v=orgSpot.value.trim(); const s=SPOTS.find(x=>x.name===v)||SPOTS.find(x=>x.name.toLowerCase().includes(v.toLowerCase()));
+    if(!s){ if(v) toast('該当するスポットがありません'); return; }
+    orgSpot.value=s.name; setOrigin({lat:s.lat,lng:s.lng,label:s.name});
+  });
+
+  // 各クリアボタンは自分の列だけを解除する（ジャンル側はエリアに触らない、逆も同じ）。
+  // エリアのチップ列は地図の下にあるので、そちらにもボタンを置く。
+  const areaClear=document.createElement('button');
+  areaClear.className='clearall'; areaClear.id='clear-area'; areaClear.dataset.idle='0';
+  areaClear.title='エリアの選択をすべて解除する';
+  areaClear.innerHTML='<span class="ic">↺</span>エリアをすべてクリア';
+  areaWrap.appendChild(areaClear);
+  const catClear=document.getElementById('clear-cat');
+  function clearGroup(wrap, reset){
+    reset();
+    wrap.querySelectorAll('.cfilter').forEach(el=>el.dataset.on='0');
+    render();
+  }
+  catClear.addEventListener('click',()=>clearGroup(catWrap,()=>{activeCats=new Set();}));
+  areaClear.addEventListener('click',()=>clearGroup(areaWrap,()=>{activeAreas=new Set();}));
+  function updateClearState(){
+    // 自分の列に解除するものが無いときだけ非アクティブ表示
+    catClear.dataset.idle  = activeCats.size  ? '0' : '1';
+    areaClear.dataset.idle = activeAreas.size ? '0' : '1';
+  }
+
+  function visible(s){
+    if(!activeAreas.has(s.area)) return false;
+    if(q && !(s.name.toLowerCase().includes(q)||s.desc.toLowerCase().includes(q))) return false;
+    if(s.cat==='会場') return true;   // 会場は目印なのでジャンル・出典・ブックマークの絞り込みには掛けない
+    if(!activeCats.has(s.cat)) return false;
+    if(!(srcYt && srcX)){ const y=ytOf(s).length>0, x=xOf(s).length>0; if(!((srcYt&&y)||(srcX&&x))) return false; }
+    if(!byAuthor(s)) return false;
+    if(bmOnly && !isBm(s.slug)) return false;
+    return true;
+  }
+  function spotTile(s, extra){
+    const yn=ytOf(s).length, xn=xOf(s).length;
+    const sp=document.createElement('div'); sp.className='spot';
+    sp.innerHTML=`<span class="nm">${esc(nameOf(s))}</span>`+
+      `<span class="ct">${esc(s.cat)}</span>`+
+      (yn?`<span class="yt">▶${yn}</span>`:'')+
+      (xn?`<span class="xm">𝕏${xn}</span>`:'')+
+      (s.approx?'<span class="approx"> ・およその位置</span>':'')+
+      (extra||'')+
+      `<button type="button" class="bm" data-bm="${esc(s.slug)}">☆</button>`;
+    sp.addEventListener('click',()=>openModal(s.slug));
+    return sp;
+  }
+  const listEl=document.getElementById('list');
+  function render(){
+    Object.entries(markerBySlug).forEach(([slug,m])=>{
+      const s=bySlug[slug];
+      if(visible(s)){ if(labelsOn) bindLabel(m); if(!cluster.hasLayer(m)) cluster.addLayer(m);} else { if(cluster.hasLayer(m)) cluster.removeLayer(m);}
+    });
+    updateClearState();
+    listEl.innerHTML='';
+    if(sortMode==='near' && origin){
+      // 起点からの距離順：エリアをまたいで1本のリストにする
+      const items=SPOTS.filter(visible).map(s=>({s,d:distM(origin,s)})).sort((a,b)=>a.d-b.d);
+      if(items.length){
+        const block=document.createElement('div'); block.className='area-block';
+        const head=document.createElement('div'); head.className='area-head';
+        head.innerHTML=`<span class="swatch" style="background:var(--ink)"></span><h2>📏 「${esc(origin.label)}」から近い順</h2><span class="n">${items.length}</span>`;
+        const grid=document.createElement('div'); grid.className='spotgrid';
+        head.onclick=()=>{ grid.style.display = grid.style.display==='none'?'flex':'none'; };
+        items.forEach(({s,d})=>grid.appendChild(spotTile(s,`<span class="dist">${fmtDist(d)}</span>`)));
+        block.appendChild(head); block.appendChild(grid); listEl.appendChild(block);
+      }
+    }else{
+      AREAS.forEach(a=>{
+        const items=SPOTS.filter(s=>s.area===a.id && visible(s));
+        if(!items.length) return;
+        const block=document.createElement('div'); block.className='area-block';
+        const head=document.createElement('div'); head.className='area-head';
+        head.innerHTML=`<span class="swatch" style="background:${a.color}"></span><h2>${esc(a.name)}</h2><span class="n">${items.length}</span>`;
+        const grid=document.createElement('div'); grid.className='spotgrid';
+        head.onclick=()=>{ grid.style.display = grid.style.display==='none'?'flex':'none'; };
+        items.forEach(s=>grid.appendChild(spotTile(s)));
+        block.appendChild(head); block.appendChild(grid); listEl.appendChild(block);
+      });
+    }
+    // 全解除は1タップで到達できるので、空のままだと壊れて見える。何をすればいいか出す
+    if(!listEl.children.length){
+      const empty=[];
+      if(!activeCats.size)  empty.push('ジャンル');
+      if(!activeAreas.size) empty.push('エリア');
+      let msg;
+      if(empty.length) msg=`表示する${empty.join('・')}が選ばれていません。<br>チップをタップして選んでください。`;
+      else if(bmOnly && !bmAll().length) msg='まだブックマークがありません。<br>スポットの ☆ を押してから「⭐ ブックマークのみ」をお使いください。';
+      else if(bmOnly) msg='ブックマークしたスポットの中に、条件に合うものがありません。<br>「⭐ ブックマークのみ」を外すか、他の条件をゆるめてください。';
+      else msg='条件に合うスポットがありません。<br>出典（YouTube / X）・おすすめした人・検索語をゆるめてみてください。';
+      listEl.innerHTML=`<div class="empty-note">${msg}</div>`;
+    }
+    refreshStars();
+  }
+
+  // ===== カルーセル（新着 / ランダムおすすめ）。カードは詳細モーダルの縮約版 =====
+  const RECO_N=CFG.reco_count||5;
+  const POOL=SPOTS.filter(s=>s.cat!=='会場');
+  // 追加日 "2026-09-12" → "9/12"。初期収録（added なし）は日付なし
+  const fmtAdded=d=>{ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||''); return m?`${+m[2]}/${+m[3]}`:''; };
+  function recoCard(s){
+    const yts=ytOf(s), xn=xOf(s).length, ad=fmtAdded(s.added);
+    const card=document.createElement('div'); card.className='reco-card';
+    card.innerHTML=`<div class="rc-top"><div class="rc-ttl"><div class="rc-name">${esc(nameOf(s))}</div>`+
+        `<div class="rc-sub">${esc(areaName(s))} ・ ${esc(s.cat)}${s.approx?' ・ およその位置':''}`+
+        (ad?`<span class="rc-added" title="${esc(s.added)} に追加">📅 ${ad} 追加</span>`:`<span class="rc-added init">初期収録</span>`)+`</div></div>`+
+        (yts.length?`<img class="rc-thumb" loading="lazy" alt="" src="https://i.ytimg.com/vi/${esc(yts[0])}/mqdefault.jpg">`:'')+`</div>`+
+      `<div class="rc-desc">${esc(s.desc)}</div>`+
+      `<div class="rc-foot"><span class="rc-src">${yts.length?`<span class="yt">▶${yts.length}</span> `:''}${xn?`<span class="xm">𝕏${xn}</span>`:''}</span>`+
+        `<button type="button" class="bm" data-bm="${esc(s.slug)}">☆</button>`+
+        `<button type="button" class="rc-btn detail">詳細</button>`+
+        `<button type="button" class="rc-btn go">🗺️ 地図</button></div>`;
+    card.querySelector('.rc-name').onclick=()=>openModal(s.slug);
+    card.querySelector('.detail').onclick=()=>openModal(s.slug);
+    card.querySelector('.go').onclick=()=>gotoMap(s.slug);
+    return card;
+  }
+  // id: 要素 id の接頭辞（<id>, <id>-track, <id>-show, <id>-hide, <id>-prev, <id>-nextc）。
+  // pick(): 表示する n 件を返す。「隠す」の状態は localStorage に記憶
+  function carousel(id, pick){
+    const key='spotmap:'+id+'-hidden:'+location.pathname;
+    const el=document.getElementById(id), show=document.getElementById(id+'-show'), track=document.getElementById(id+'-track');
+    function render(){ track.innerHTML=''; pick().forEach(s=>track.appendChild(recoCard(s))); track.scrollLeft=0; refreshStars(); }
+    function setHidden(h){ el.hidden=h; show.hidden=!h; lsSet(key,h?'1':''); if(!h && !track.children.length) render(); }
+    document.getElementById(id+'-hide').onclick=()=>setHidden(true);
+    show.querySelector('button').onclick=()=>setHidden(false);
+    const step=()=>{ const c=track.firstElementChild; return c?c.getBoundingClientRect().width+10:300; };
+    document.getElementById(id+'-prev').onclick=()=>track.scrollBy({left:-step(),behavior:'smooth'});
+    document.getElementById(id+'-nextc').onclick=()=>track.scrollBy({left:step(),behavior:'smooth'});
+    if(POOL.length) setHidden(lsGet(key)==='1');
+    return {render};
+  }
+
+  // 新着：追加日の新しい順（同日は後ろに追加された順）。added なしの初期収録分は末尾
+  const NEWEST=POOL.map((s,i)=>[s,i]).sort((a,b)=>((b[0].added||'').localeCompare(a[0].added||''))||(b[1]-a[1])).map(x=>x[0]);
+  let newPage=0; const newPages=Math.max(1,Math.ceil(NEWEST.length/RECO_N));
+  const newCar=carousel('new',()=>{
+    const from=newPage*RECO_N, items=NEWEST.slice(from,from+RECO_N);
+    document.getElementById('new-pg').textContent=`${from+1}〜${from+items.length}件目 / 全${NEWEST.length}件`;
+    document.getElementById('new-next').textContent=newPage+1<newPages?`▶ 次の${RECO_N}件を見る`:'↺ 最初に戻る';
+    return items;
+  });
+  document.getElementById('new-next').onclick=()=>{ newPage=(newPage+1)%newPages; newCar.render(); };
+
+  // ランダムおすすめ
+  function pickRandom(n){
+    const pool=POOL.slice(); const out=[];
+    while(pool.length && out.length<n){ out.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]); }
+    return out;
+  }
+  const recoCar=carousel('reco',()=>pickRandom(RECO_N));
+  document.getElementById('reco-shuffle').onclick=recoCar.render;
+
+  // 起動：保存済みブックマークを読み、一覧・パネル・動線を描く
+  bmLoad(); render(); renderBookmarks(); syncRoutes();
+
+  const backdrop=document.getElementById('backdrop');
+  let lastSlug=null;
+  function updateModalGroups(){
+    const wrap=document.getElementById('m-groups'); if(!wrap || !lastSlug) return;
+    const slug=lastSlug;
+    let html='<span>グループ:</span>';
+    BM.groups.forEach(g=>{
+      const on=g.slugs.includes(slug);
+      html+=`<button type="button" class="gchip" data-gid="${esc(g.id)}" data-on="${on?'1':'0'}"><span class="dot" style="background:${g.color}"></span>${esc(g.name)}${on?' ✓':''}</button>`;
+    });
+    if(BM.groups.length<BM_MAX_GROUPS) html+=`<button type="button" class="gchip new">＋ 新しいグループに入れる</button>`;
+    wrap.innerHTML=html;
+    wrap.querySelectorAll('.gchip[data-gid]').forEach(b=>{ b.onclick=()=>{
+      const g=groupById(b.dataset.gid); if(!g) return;
+      if(g.slugs.includes(slug)){ g.slugs=g.slugs.filter(x=>x!==slug); toast(`「${g.name}」から外しました`); }
+      else { if(!groupAdd(g,slug)) return; BM.active=g.id; toast(`「${g.name}」に追加しました`); }
+      bmChanged();
+    }; });
+    const nb=wrap.querySelector('.gchip.new');
+    if(nb) nb.onclick=()=>{ const g=groupCreate(); if(!g) return; groupAdd(g,slug); toast(`「${g.name}」を作成して追加しました（ブックマークタブの ✎ で名前を変えられます）`); bmChanged(); };
+  }
+  function openModal(slug){
+    const s=bySlug[slug]; if(!s) return;
+    if(backdrop.classList.contains('on') && lastSlug===slug) return;
+    lastSlug=slug;
+    document.getElementById('m-title').textContent=nameOf(s);
+    document.getElementById('m-sub').textContent=`${areaName(s)} ・ ${s.cat}`;
+    const body=document.getElementById('m-body');
+    let html=`<div class="modal-actions"><button class="bmbtn" type="button" data-bm="${esc(s.slug)}">☆ ブックマーク</button>`+
+      `<button class="mapjump" type="button">🗺️ 地図でこの場所を見る</button></div>`+
+      `<div class="bm-groups" id="m-groups"></div>`;
+    if(s.mark && CFG.mark_note) html+=`<div class="mark-note">${CFG.mark_note}</div>`;
+    html+=`<div class="modal-desc">${esc(s.desc)}</div>`;
+    if(s.approx) html+=`<div class="modal-note">※ 番地が確定できなかったため、エリア内のおよその位置に配置しています。</div>`;
+    const info=[];
+    if(s.local) info.push('🏷️ '+esc(s.local));
+    if(s.address) info.push('📮 '+esc(s.address));
+    if(s.hours)   info.push(Array.isArray(s.hours) ? '🕐 営業時間'+hoursWeek(s.hours)
+                                                  : '🕐 '+esc(s.hours));
+    if(safeUrl(s.url)) info.push(`🔗 <a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">公式サイト ↗</a>`);
+    if(info.length) html+=`<div class="modal-info">${info.join('<br>')}</div>`;
+    const yts=ytOf(s), xs=xOf(s);
+    if(xs.length){
+      html+=`<div class="reply-label">Xでのおすすめ言及（${xs.length}件）</div>`;
+      xs.forEach(x=>{
+        // embed:false は投稿者のアカウント設定(年齢制限)で埋め込み・未ログイン閲覧が
+        // できない出典。埋め込みを試みても失敗するので最初から引用カードで見せる。
+        // anon:true は投稿者保護のためユーザー名・リンクを伏せる出典（引用文のみ表示）。
+        const anon=x.anon===true;
+        const gated=x.embed===false;
+        const idm=(x.url||'').match(/status(?:es)?\/(\d+)/); const tid=(gated||anon)?null:(idm?idm[1]:null);
+        html+=`<div class="embed-wrap">`+
+          `<div class="x-card fallback">`+
+            `<span class="x-author">${anon?'ファンの旅行報告':esc(x.author||'')}</span>`+
+            (x.date?`<span class="x-date">${esc(x.date)}</span>`:'')+
+            (x.quote?`<div class="x-quote">${esc(x.quote)}</div>`:'')+
+            (anon?`<div class="x-gated">※ 非公開アカウントの投稿のため、ユーザー名とリンクは伏せています。</div>`
+                 :(safeUrl(x.url)?`<div><a class="x-link" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">𝕏 ポストを開く ↗</a></div>`:'')+
+                  (gated?`<div class="x-gated">※ 投稿者のアカウント設定により、X にログインしていないとこのポストは表示できません。</div>`:''))+
+          `</div>`+
+          (tid?`<div class="tweet-slot" id="tw-${tid}"></div>`:'')+
+          `</div>`;
+      });
+    }
+    if(yts.length){
+      html+=`<div class="reply-label">この場所が登場するYouTube動画（${yts.length}本）</div>`;
+      yts.forEach(id=>{
+        const v=VIDEOS[id]||{};
+        html+=`<div class="embed-wrap">`+
+          `<iframe class="yt-frame" loading="lazy" src="https://www.youtube-nocookie.com/embed/${esc(id)}" `+
+          `title="${esc(v.title||'YouTube video')}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`+
+          `<div class="yt-cap"><div class="cap-title">${(v.mark&&CFG.mark_emoji)?CFG.mark_emoji+' ':''}${esc(v.title||'')}</div>`+
+            `<div class="cap-ch">${esc(v.channel||'')}</div>`+
+            `<a class="cap-link" href="https://www.youtube.com/watch?v=${esc(id)}" target="_blank" rel="noopener">▶ YouTubeで開く ↗</a></div>`+
+          `</div>`;
+      });
+    }
+    if(!yts.length && !xs.length) html+=`<div class="loading">このスポットに紐づく出典はありません。</div>`;
+    body.innerHTML=html; body.scrollTop=0; backdrop.classList.add('on');
+    body.querySelector('.mapjump').addEventListener('click',()=>gotoMap(s.slug));
+    updateModalGroups(); refreshStars();
+    if(xs.length && window.twttr && window.twttr.ready){
+      window.twttr.ready(tw=>{
+        xs.forEach(x=>{
+          if(x.embed===false || x.anon===true) return;  // 埋め込み不可・匿名化した出典は試さない
+          const idm=(x.url||'').match(/status(?:es)?\/(\d+)/); if(!idm) return;
+          const slot=document.getElementById('tw-'+idm[1]); if(!slot||slot.childNodes.length) return;
+          tw.widgets.createTweet(idm[1], slot, {conversation:'none', theme:'light', align:'center', dnt:true})
+            .then(el=>{ if(el){ const fb=slot.parentElement.querySelector('.fallback'); if(fb) fb.style.display='none'; } })
+            .catch(()=>{});
+        });
+      });
+    }
+  }
+  function closeModal(){ backdrop.classList.remove('on'); lastSlug=null; document.getElementById('m-body').innerHTML=''; }
+
+  // モーダル → 地図。閉じてから地図までスクロールし、その地点をラベルが出るまで拡大する。
+  // 地図に載った時点でラベル（小さめのフキダシ）は自動で開くので、ここでは開く操作をしない。
+  function gotoMap(slug){
+    const s=bySlug[slug]; if(!s) return;
+    closeModal();
+    document.getElementById('map').scrollIntoView({behavior:'smooth', block:'center'});
+    const m=markerBySlug[slug];
+    // クラスタに埋もれている間は1段ずつ寄る（対象を常に画面中央に保ったまま解けさせる）
+    function reveal(tries){
+      if(!m || map.hasLayer(m)) return;
+      if(tries>0 && cluster.hasLayer(m) && map.getZoom()<18){
+        zoomTo(Math.min(map.getZoom()+1,18), tries-1); return;
+      }
+      // 最大ズームでもほぼ同じ座標に重なっている場合だけ、クラスタを展開して見せる
+      const parent=m.__parent;
+      if(parent && typeof parent.spiderfy==='function') parent.spiderfy();
+    }
+    function zoomTo(z, tries){
+      // クラスタの分裂アニメーション（約200ms）が終わってから判定する
+      map.once('moveend',()=>setTimeout(()=>reveal(tries),260));
+      map.setView([s.lat,s.lng], z, {animate:true});
+    }
+    zoomTo(Math.max(map.getZoom(), 16), 2);   // ラベル表示のしきい値(14)より必ず上
+  }
+  document.getElementById('m-close').onclick=closeModal;
+  backdrop.addEventListener('click',e=>{ if(e.target===backdrop) closeModal(); });
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+  window.openModal=openModal;
+}
 </script>
 </body>
 </html>
